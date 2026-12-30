@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`analyze_data_quality()` missed transformed copies of a numeric target**, such as its logarithm. It now checks rank correlation as well.
 - **`create_flag_features()` compared a list with the column row by row.** A list, array or Series now raises `ValidationError`; use a function to match several values.
 - **`create_log_transform()` returned an unusable column when one value was negative infinity.** Only that row is now NaN, with a warning.
+- **Installing the package also installed a top-level `benchmarks` module.** Only `feature_engineering_tk` is installed now.
 
 ## [3.1.0] - 2026-12-30
 

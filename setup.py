@@ -21,7 +21,7 @@ setup(
         'Bug Tracker': 'https://github.com/bluelion1999/feature_engineering_tk/issues',
         'Source Code': 'https://github.com/bluelion1999/feature_engineering_tk',
     },
-    packages=find_packages(exclude=['tests', 'tests.*']),
+    packages=find_packages(include=['feature_engineering_tk', 'feature_engineering_tk.*']),
     classifiers=[
         'Development Status :: 4 - Beta',
         'Intended Audience :: Developers',

@@ -12,7 +12,9 @@ Key Functions:
     - validate_sample_size: Validate sample size requirements
     - check_chi2_expected_frequencies: Validate chi-square assumptions
     - cohens_d: Calculate Cohen's d effect size
+    - welch_anova: Compare group means without assuming equal variances
     - eta_squared: Calculate eta-squared effect size for ANOVA
+    - epsilon_squared: Calculate epsilon-squared effect size for Kruskal-Wallis
     - cramers_v: Calculate Cramér's V effect size for chi-square
     - apply_multiple_testing_correction: Apply FDR or Bonferroni correction
     - calculate_mean_ci: Calculate confidence interval for mean
@@ -24,6 +26,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 from statsmodels.stats.multitest import multipletests
+from statsmodels.stats.oneway import anova_oneway
 from typing import Dict, List, Union, Callable, Optional, Any
 import logging
 
@@ -389,8 +392,94 @@ def check_chi2_expected_frequencies(contingency_table: Union[np.ndarray, pd.Data
 
 
 # =====================================================
+# GROUP COMPARISON
+# =====================================================
+
+def welch_anova(groups: List[Union[np.ndarray, pd.Series]]) -> Dict[str, float]:
+    """
+    Compare group means with Welch's ANOVA, which does not assume equal variances.
+
+    For two groups this is equivalent to Welch's t-test (F = t^2, same p-value).
+
+    Args:
+        groups: List of arrays/series, one per group. NaN values are ignored.
+
+    Returns:
+        Dictionary containing:
+        - statistic: Welch's F-statistic
+        - pvalue: P-value
+        - df_between: Numerator degrees of freedom (number of groups - 1)
+        - df_within: Welch-adjusted denominator degrees of freedom
+
+    Raises:
+        ValueError: If there are fewer than 2 groups, or any group has fewer
+            than 2 values or zero variance (the test is undefined there)
+
+    Example:
+        >>> result = welch_anova([[1.0, 2.0, 3.0], [2.0, 6.0, 10.0]])
+        >>> print(result['df_between'])
+        1.0
+    """
+    arrays = [np.asarray(g, dtype=float) for g in groups]
+    groups_clean = [g[~np.isnan(g)] for g in arrays]
+
+    if len(groups_clean) < 2:
+        raise ValueError("Welch's ANOVA needs at least 2 groups")
+    if any(len(g) < 2 for g in groups_clean):
+        raise ValueError("Welch's ANOVA needs at least 2 values in every group")
+    # Compare values rather than np.var(): rounding can leave a constant group
+    # with a tiny non-zero variance, which would dominate the weights.
+    if any(np.all(g == g[0]) for g in groups_clean):
+        raise ValueError("Welch's ANOVA is undefined when a group has zero variance")
+
+    result = anova_oneway(groups_clean, use_var='unequal')
+    df_between, df_within = result.df
+
+    return {
+        'statistic': float(result.statistic),
+        'pvalue': float(result.pvalue),
+        'df_between': float(df_between),
+        'df_within': float(df_within)
+    }
+
+
+# =====================================================
 # EFFECT SIZE CALCULATIONS
 # =====================================================
+
+def _interpret_variance_explained(value: float, symbol: str) -> Dict[str, Any]:
+    """
+    Interpret a proportion-of-variance effect size (cutoffs 0.01 / 0.06 / 0.14).
+
+    Args:
+        value: Effect size; NaN is reported as 'undefined'
+        symbol: Symbol to show in the description (e.g. 'η²')
+
+    Returns:
+        Dictionary with interpretation, percent_variance_explained, description
+    """
+    if np.isnan(value):
+        interpretation = 'undefined'
+        description = "Cannot interpret (zero variance)"
+    elif value < 0.01:
+        interpretation = 'negligible'
+        description = f"Negligible effect size ({symbol} < 0.01)"
+    elif value < 0.06:
+        interpretation = 'small'
+        description = f"Small effect size (0.01 ≤ {symbol} < 0.06)"
+    elif value < 0.14:
+        interpretation = 'medium'
+        description = f"Medium effect size (0.06 ≤ {symbol} < 0.14)"
+    else:
+        interpretation = 'large'
+        description = f"Large effect size ({symbol} ≥ 0.14)"
+
+    return {
+        'interpretation': interpretation,
+        'percent_variance_explained': 0.0 if np.isnan(value) else value * 100,
+        'description': description
+    }
+
 
 def cohens_d(group1: Union[np.ndarray, pd.Series],
              group2: Union[np.ndarray, pd.Series],
@@ -535,33 +624,43 @@ def eta_squared(groups: List[Union[np.ndarray, pd.Series]],
     else:
         raise ValueError("Must provide either 'groups' or all of (f_statistic, df_between, df_within)")
 
-    # Interpret effect size
-    if np.isnan(eta_sq):
-        interpretation = 'undefined'
-        description = "Cannot interpret (zero variance)"
-        percent_var = 0.0
-    elif eta_sq < 0.01:
-        interpretation = 'negligible'
-        description = "Negligible effect size (η² < 0.01)"
-        percent_var = eta_sq * 100
-    elif eta_sq < 0.06:
-        interpretation = 'small'
-        description = "Small effect size (0.01 ≤ η² < 0.06)"
-        percent_var = eta_sq * 100
-    elif eta_sq < 0.14:
-        interpretation = 'medium'
-        description = "Medium effect size (0.06 ≤ η² < 0.14)"
-        percent_var = eta_sq * 100
-    else:
-        interpretation = 'large'
-        description = "Large effect size (η² ≥ 0.14)"
-        percent_var = eta_sq * 100
-
     return {
         'eta_squared': eta_sq,
-        'interpretation': interpretation,
-        'percent_variance_explained': percent_var,
-        'description': description
+        **_interpret_variance_explained(eta_sq, 'η²')
+    }
+
+
+def epsilon_squared(h_statistic: float, n: int) -> Dict[str, Any]:
+    """
+    Calculate epsilon-squared (ε²) effect size for the Kruskal-Wallis H-test.
+
+    Computed as H / (n - 1): the proportion of variance in the ranks explained
+    by group membership. Interpreted with the eta-squared cutoffs:
+    - Small: ε² = 0.01
+    - Medium: ε² = 0.06
+    - Large: ε² = 0.14
+
+    Args:
+        h_statistic: H-statistic from the Kruskal-Wallis test
+        n: Total number of observations across all groups
+
+    Returns:
+        Dictionary containing:
+        - epsilon_squared: ε² value (NaN if n < 2 or h_statistic is NaN)
+        - interpretation: Effect size interpretation ('undefined' if NaN)
+        - percent_variance_explained: Percentage of rank variance explained
+        - description: Detailed interpretation
+
+    Example:
+        >>> result = epsilon_squared(h_statistic=10.0, n=101)
+        >>> print(result['interpretation'])
+        medium
+    """
+    epsilon_sq = h_statistic / (n - 1) if n > 1 else np.nan
+
+    return {
+        'epsilon_squared': epsilon_sq,
+        **_interpret_variance_explained(epsilon_sq, 'ε²')
     }
 
 
@@ -732,14 +831,17 @@ def apply_multiple_testing_correction(pvalues: Union[List[float], np.ndarray],
     - 'fdr_bh': Benjamini-Hochberg FDR control (recommended for exploratory analysis)
     - 'fdr_by': Benjamini-Yekutieli FDR control (for dependent tests)
 
+    NaN p-values (undefined tests) are left out of the family, so they do not
+    affect the correction of the others. They stay NaN and are never rejected.
+
     Args:
-        pvalues: Array of p-values to correct
+        pvalues: Array of p-values to correct; may contain NaN
         method: Correction method (default 'fdr_bh')
         alpha: Family-wise error rate (default 0.05)
 
     Returns:
         Dictionary containing:
-        - corrected_pvalues: Corrected p-values
+        - corrected_pvalues: Corrected p-values (NaN where the input is NaN)
         - reject: Boolean array indicating significance after correction
         - method: Correction method used
         - alpha: Significance level used
@@ -751,7 +853,7 @@ def apply_multiple_testing_correction(pvalues: Union[List[float], np.ndarray],
             multipletests() has no defined behavior for zero p-values and
             crashes with a low-level, confusing ZeroDivisionError rather
             than a clean, catchable error.
-        ValueError: If any p-value is outside [0, 1]
+        ValueError: If any non-NaN p-value is outside [0, 1]
 
     Example:
         >>> pvalues = [0.01, 0.04, 0.03, 0.50]
@@ -759,7 +861,7 @@ def apply_multiple_testing_correction(pvalues: Union[List[float], np.ndarray],
         >>> print(result['reject'])
         [True True True False]
     """
-    pvalues_array = np.asarray(pvalues)
+    pvalues_array = np.asarray(pvalues, dtype=float)
 
     if pvalues_array.size == 0:
         raise InsufficientDataError(
@@ -772,14 +874,18 @@ def apply_multiple_testing_correction(pvalues: Union[List[float], np.ndarray],
     if np.any((pvalues_array < 0) | (pvalues_array > 1)):
         raise ValueError("All p-values must be between 0 and 1")
 
-    # Apply correction using statsmodels
-    reject, corrected_pvals, alpha_sidak, alpha_bonf = multipletests(
-        pvalues_array,
-        alpha=alpha,
-        method=method,
-        is_sorted=False,
-        returnsorted=False
-    )
+    # Apply correction using statsmodels, to the defined p-values only
+    defined = ~np.isnan(pvalues_array)
+    corrected_pvals = np.full(pvalues_array.shape, np.nan)
+    reject = np.zeros(pvalues_array.shape, dtype=bool)
+    if defined.any():
+        reject[defined], corrected_pvals[defined], _, _ = multipletests(
+            pvalues_array[defined],
+            alpha=alpha,
+            method=method,
+            is_sorted=False,
+            returnsorted=False
+        )
 
     # Count significant tests
     num_sig_raw = np.sum(pvalues_array < alpha)
@@ -858,27 +964,39 @@ def calculate_mean_ci(data: Union[np.ndarray, pd.Series],
 
 def calculate_correlation_ci(r: float,
                              n: int,
-                             confidence: float = 0.95) -> Dict[str, Any]:
+                             confidence: float = 0.95,
+                             method: str = 'pearson') -> Dict[str, Any]:
     """
-    Calculate confidence interval for Pearson correlation using Fisher Z-transformation.
+    Calculate confidence interval for a correlation using Fisher Z-transformation.
+
+    The standard error in Z-space depends on the correlation type:
+    - 'pearson': 1 / sqrt(n - 3)
+    - 'spearman': sqrt((1 + r^2 / 2) / (n - 3)) (Bonett & Wright, 2000)
 
     Args:
-        r: Pearson correlation coefficient
+        r: Correlation coefficient
         n: Sample size
         confidence: Confidence level (default 0.95)
+        method: Type of correlation r is, 'pearson' (default) or 'spearman'
 
     Returns:
         Dictionary containing:
         - r: Correlation coefficient
-        - ci_lower: Lower confidence bound
-        - ci_upper: Upper confidence bound
+        - ci_lower: Lower confidence bound (NaN if |r| >= 1 or n < 4)
+        - ci_upper: Upper confidence bound (NaN if |r| >= 1 or n < 4)
         - confidence_level: Confidence level used
+
+    Raises:
+        ValueError: If method is not 'pearson' or 'spearman'
 
     Example:
         >>> result = calculate_correlation_ci(r=0.5, n=100)
         >>> print(f"r = {result['r']:.2f} [{result['ci_lower']:.2f}, {result['ci_upper']:.2f}]")
         r = 0.50 [0.33, 0.64]
     """
+    if method not in ('pearson', 'spearman'):
+        raise ValueError(f"Unknown method '{method}'. Use 'pearson' or 'spearman'")
+
     if abs(r) >= 1:
         # The Fisher Z-transformation is undefined at r = +-1 (arctanh(+-1) is
         # +-inf). Because np.tanh saturates at +-1 for infinite input rather
@@ -904,7 +1022,8 @@ def calculate_correlation_ci(r: float,
 
     # Fisher Z-transformation
     z = np.arctanh(r)
-    se = 1 / np.sqrt(n - 3)
+    variance_factor = 1 + r ** 2 / 2 if method == 'spearman' else 1
+    se = np.sqrt(variance_factor / (n - 3))
     z_crit = stats.norm.ppf((1 + confidence) / 2)
 
     # CI in Z-space

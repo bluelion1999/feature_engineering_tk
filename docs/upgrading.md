@@ -12,6 +12,7 @@
 | Check for an empty list when a selection method fails | Catch the exception instead |
 | Pass `[]` to `apply_selection()` to get all columns back | Pass nothing, before any selection |
 | Saved one-hot encoders before 3.0.1 | Fit and save them again, so that they match the encoded columns |
+| Rely on `convert_dtypes()`, `create_datetime_features()` or `create_aggregations()` skipping what fails (3.1.0 and earlier) | Catch `ValidationError`, or fix the input |
 
 VIF values change, because they are now computed with an intercept. Earlier values were wrong for most data.
 

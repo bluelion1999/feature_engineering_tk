@@ -75,6 +75,10 @@ classifier.generate_recommendations()
 
 For regression targets, mutual information is reported with `relative_mi`, which only ranks the features against each other. A value of 1.0 means "best of these", not "strong".
 
+A leakage suspect is a feature that nearly determines the target, so check whether you would really have it at prediction time. For regression, that means a Pearson or Spearman correlation above 0.99, which also finds copies such as the target's logarithm.
+
+For regression, polynomial features are suggested only when a squared term is significant at the 1% level and explains at least 20% more variance than a straight line. Interactions are suggested only between features that are significantly correlated with the target.
+
 ## Reports
 
 ```python

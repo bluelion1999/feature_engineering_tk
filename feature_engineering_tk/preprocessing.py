@@ -291,7 +291,8 @@ class DataPreprocessor(FeatureEngineeringBase):
             inplace: If True, modifies internal dataframe. Default False.
 
         Returns:
-            DataFrame with outliers handled
+            DataFrame with outliers handled. With method='iqr', a column whose
+            quartiles are equal is left unchanged and a warning is logged.
 
         Raises:
             ValueError: If invalid method, action, or replace_with value
@@ -340,6 +341,11 @@ class DataPreprocessor(FeatureEngineeringBase):
                 Q1 = df_result[col].quantile(0.25)
                 Q3 = df_result[col].quantile(0.75)
                 IQR = Q3 - Q1
+                if IQR == 0:
+                    logger.warning(f"Column '{col}' has no spread between its quartiles, so the iqr method "
+                                   f"would treat every other value as an outlier. It is left unchanged; "
+                                   f"consider method='zscore'.")
+                    continue
                 lower_bound = Q1 - multiplier * IQR
                 upper_bound = Q3 + multiplier * IQR
 
@@ -430,6 +436,9 @@ class DataPreprocessor(FeatureEngineeringBase):
 
         Returns:
             DataFrame with converted dtypes
+
+        Raises:
+            ValidationError: If a column can't be converted. No column is changed.
         """
         if not isinstance(dtype_map, dict):
             raise TypeError("dtype_map must be a dictionary")
@@ -442,18 +451,19 @@ class DataPreprocessor(FeatureEngineeringBase):
         # Validate columns exist
         valid_cols = validate_columns(df_result, list(dtype_map.keys()))
 
+        converted = {}
         for col in valid_cols:
             dtype = dtype_map[col]
-
             try:
                 if dtype == 'datetime':
-                    df_result[col] = pd.to_datetime(df_result[col])
-                elif dtype == 'category':
-                    df_result[col] = df_result[col].astype('category')
+                    converted[col] = pd.to_datetime(df_result[col])
                 else:
-                    df_result[col] = df_result[col].astype(dtype)
+                    converted[col] = df_result[col].astype(dtype)
             except Exception as e:
-                logger.error(f"Error converting column '{col}' to {dtype}: {e}")
+                raise ValidationError(f"Could not convert column '{col}' to {dtype}: {e}") from e
+
+        for col, values in converted.items():
+            df_result[col] = values
 
         # Fixed: Update self.df when inplace=True
         if inplace:

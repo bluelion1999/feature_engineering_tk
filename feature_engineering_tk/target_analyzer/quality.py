@@ -55,17 +55,22 @@ class QualityMixin:
         leakage_suspects = []
 
         if self.task == 'regression':
-            # Check for perfect or near-perfect correlations
-            corr_df = self.analyze_feature_correlations()
-            if not corr_df.empty:
-                perfect_corr = corr_df[corr_df['abs_correlation'] > 0.99]
+            # Pearson finds linear copies of the target. Spearman also finds copies
+            # that were transformed, such as its logarithm.
+            for method, label in [('pearson', 'correlation'), ('spearman', 'rank correlation')]:
+                corr_df = self.analyze_feature_correlations(method=method)
+                if corr_df.empty:
+                    continue
+                already_found = [suspect['feature'] for suspect in leakage_suspects]
+                near_perfect = corr_df[(corr_df['abs_correlation'] > self.LEAKAGE_CORRELATION_THRESHOLD) &
+                                       ~corr_df['feature'].isin(already_found)]
                 leakage_suspects.extend([
                     {
                         'feature': row['feature'],
-                        'reason': f'Near-perfect correlation ({row["correlation"]:.4f})',
+                        'reason': f'Near-perfect {label} ({row["correlation"]:.4f})',
                         'severity': 'high'
                     }
-                    for row in perfect_corr.to_dict('records')
+                    for row in near_perfect.to_dict('records')
                 ])
 
         elif self.task == 'classification':
@@ -199,12 +204,12 @@ class QualityMixin:
             )
 
         if quality['leakage_suspects']:
-            high_severity = [s for s in quality['leakage_suspects'] if s['severity'] == 'high']
-            if high_severity:
-                recommendations.append(
-                    f"🚨 {len(high_severity)} features show signs of potential data leakage. "
-                    "Review these features carefully!"
-                )
+            suspects = [str(s['feature']) for s in quality['leakage_suspects']]
+            recommendations.append(
+                f"🚨 {len(suspects)} features show signs of potential data leakage: "
+                f"{', '.join(suspects[:3])}{'...' if len(suspects) > 3 else ''}. "
+                "Review these features carefully!"
+            )
 
         # Task-specific recommendations
         if self.task == 'classification':

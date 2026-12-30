@@ -48,6 +48,8 @@ preprocessor.clip_values('age', lower=0, upper=120)
 preprocessor.filter_rows(lambda data: data['age'] > 18)
 ```
 
+The `iqr` method leaves a column unchanged, with a warning, when its quartiles are equal. This happens when most rows hold one value, such as 0. Use `method='zscore'` for these columns.
+
 ## Columns
 
 ```python
@@ -57,6 +59,8 @@ preprocessor.remove_high_cardinality_columns(threshold=0.95)
 preprocessor.rename_columns({'income': 'yearly_income'})
 preprocessor.apply_custom_function('age', lambda age: age * 12, new_column='age_months')
 ```
+
+`convert_dtypes()` raises `ValidationError` if any column can't be converted, and then changes none of them.
 
 ## Text
 

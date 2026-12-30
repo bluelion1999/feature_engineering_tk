@@ -5,13 +5,59 @@ Contains methods for suggesting feature transformations and ML models.
 """
 
 import numpy as np
+import pandas as pd
 import logging
-from typing import Dict, Any, List, Union
+from scipy import stats
+from typing import Dict, Any, List, Optional, Union
 
+from .. import statistical_utils
 from ..utils import get_feature_columns, get_numeric_columns
 
 # Configure logging
 logger = logging.getLogger(__name__)
+
+
+def _curvature(x: pd.Series, y: pd.Series) -> Optional[Dict[str, float]]:
+    """
+    Compare a straight line with a line plus a squared term.
+
+    The p-value for the squared term uses HC3 standard errors, because the usual
+    ones report curvature far too often when the spread of y changes with x.
+
+    Returns:
+        Dict with linear_r2, quadratic_r2 and pvalue, or None if a squared term
+        can't be estimated: too few distinct values, or one row decides the fit.
+    """
+    pairs = pd.DataFrame({'x': x, 'y': y}).astype(float).replace([np.inf, -np.inf], np.nan).dropna()
+    x_values, y_values = pairs['x'].to_numpy(), pairs['y'].to_numpy()
+    n = len(pairs)
+    if n <= 20 or len(np.unique(x_values)) < 3 or y_values.std() == 0:
+        return None
+
+    x_values = (x_values - x_values.mean()) / x_values.std()
+    y_values = (y_values - y_values.mean()) / y_values.std()
+    design = np.column_stack([np.ones(n), x_values, x_values ** 2])
+    if np.linalg.matrix_rank(design) < 3:
+        return None
+
+    inverse = np.linalg.pinv(design)
+    leverage = np.einsum('ij,ji->i', design, inverse)
+    if leverage.max() > 0.999:
+        return None
+
+    coefficients = inverse @ y_values
+    residuals = y_values - design @ coefficients
+    standard_error = np.sqrt(np.sum((inverse[2] * residuals / (1 - leverage)) ** 2))
+    if standard_error == 0:
+        pvalue = 0.0 if coefficients[2] != 0 else 1.0
+    else:
+        pvalue = 2 * stats.t.sf(abs(coefficients[2]) / standard_error, n - 3)
+
+    return {
+        'linear_r2': np.mean(x_values * y_values) ** 2,
+        'quadratic_r2': 1 - np.mean(residuals ** 2),
+        'pvalue': pvalue,
+    }
 
 
 class SuggestionsMixin:
@@ -19,7 +65,7 @@ class SuggestionsMixin:
     Mixin providing feature engineering and model suggestions for TargetAnalyzer.
 
     Requires: self.df, self.target_column, self.task,
-              self.NONLINEAR_IMPROVEMENT_THRESHOLD,
+              self.NONLINEAR_IMPROVEMENT_THRESHOLD, self.CURVATURE_ALPHA,
               self.analyze_feature_correlations, self.analyze_feature_target_relationship,
               self.get_task_info, self.get_class_imbalance_info, self.analyze_target_distribution
     """
@@ -105,31 +151,15 @@ class SuggestionsMixin:
                 })
 
             # Check for non-linear relationships with target (regression only)
-            if self.task == 'regression' and len(col_data) > 20:
-                target_clean = self.df[self.target_column].loc[col_data.index]
-                linear_corr = np.corrcoef(col_data, target_clean)[0, 1]
-
-                # Skip if correlation is NaN (e.g., constant feature)
-                if np.isnan(linear_corr):
-                    continue
-
-                linear_corr = abs(linear_corr)
-
-                # Create polynomial features
-                col_squared = col_data ** 2
-                poly_corr = np.corrcoef(col_squared, target_clean)[0, 1]
-
-                # Skip if polynomial correlation is NaN
-                if np.isnan(poly_corr):
-                    continue
-
-                poly_corr = abs(poly_corr)
-
-                if poly_corr > linear_corr * self.NONLINEAR_IMPROVEMENT_THRESHOLD:
+            if self.task == 'regression':
+                fit = _curvature(self.df[feature], self.df[self.target_column])
+                if (fit is not None and fit['pvalue'] < self.CURVATURE_ALPHA and
+                        fit['quadratic_r2'] > fit['linear_r2'] * self.NONLINEAR_IMPROVEMENT_THRESHOLD):
                     suggestions.append({
                         'feature': feature,
                         'suggestion': 'Create polynomial features (squared, cubed)',
-                        'reason': f'Non-linear relationship detected (poly corr: {poly_corr:.3f} vs linear: {linear_corr:.3f})',
+                        'reason': (f"Non-linear relationship detected (R² {fit['quadratic_r2']:.3f} with a squared "
+                                   f"term, {fit['linear_r2']:.3f} without)"),
                         'priority': 'high'
                     })
 
@@ -179,12 +209,13 @@ class SuggestionsMixin:
         if len(numeric_features) >= 2 and self.task == 'regression':
             corr_df = self.analyze_feature_correlations(method='pearson')
             if not corr_df.empty:
-                top_features = corr_df.head(3)['feature'].tolist()
+                related = statistical_utils.apply_multiple_testing_correction(corr_df['pvalue'].to_numpy())['reject']
+                top_features = corr_df[related].head(2)['feature'].tolist()
                 if len(top_features) >= 2:
                     suggestions.append({
-                        'feature': ', '.join(top_features[:2]),
+                        'feature': ', '.join(top_features),
                         'suggestion': 'Create interaction terms (multiplication, ratios)',
-                        'reason': f'Top features strongly correlated with target',
+                        'reason': 'Both features are significantly correlated with the target',
                         'priority': 'medium'
                     })
 

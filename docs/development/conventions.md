@@ -1,0 +1,77 @@
+# Conventions
+
+## Methods that change data
+
+```python
+def method_name(self, columns: List[str], inplace: bool = False) -> Union[pd.DataFrame, 'ClassName']:
+    """
+    One-line summary.
+
+    Args:
+        columns: Columns to change
+        inplace: If True, modifies the internal dataframe. Default False.
+
+    Returns:
+        Self if inplace=True (for chaining), otherwise a changed copy
+
+    Raises:
+        TypeError: If columns is not a list
+    """
+    if not isinstance(columns, list):
+        raise TypeError("columns must be a list")
+
+    df_result = self.df if inplace else self.df.copy()
+    valid_cols = validate_columns(df_result, columns)
+    if not valid_cols:
+        return self if inplace else df_result
+
+    # ... change df_result ...
+
+    if inplace:
+        self.df = df_result
+        return self
+    return df_result
+```
+
+- With `inplace=True`, assign `self.df` and return `self` on every path, early returns included.
+- `DataPreprocessor` methods also record the step with `_log_operation()`.
+
+## Errors and logging
+
+- Wrong type: `TypeError`. Wrong value: an exception from `exceptions.py`.
+- A column that doesn't exist: log a warning and continue with the rest, unless the method can't work without it.
+- Let failures reach the caller. Don't catch one and return an empty result, which looks like a valid answer.
+- Use `logger`, not `print()`, except in functions whose purpose is to print.
+
+## Numbers
+
+- Check for zero variance before dividing by a standard deviation.
+- Missing values and constant columns are normal input. Decide what each method does with them and test it.
+- Pass a seed to anything random. Never use or change NumPy's global random state.
+- Prefer a missing result to a made-up one when a statistic is undefined.
+
+## Dtypes
+
+Support NumPy, pandas nullable (`Int64`), PyArrow and pandas 3 string columns. Use the helpers in `utils.py`, or `pd.api.types`, instead of comparing dtype names.
+
+## Plots
+
+Accept `show: bool = True` and return the `Figure`, or `None` if there is nothing to plot.
+
+## Names of new columns
+
+| Feature | Name |
+|---|---|
+| Powers | `{col}_squared`, `{col}_cubed` |
+| Interactions | `{col1}_x_{col2}` |
+| Transforms | `{col}_log`, `{col}_sqrt` |
+| Bins | `{col}_binned` |
+| Dates | `{col}_year`, `{col}_month`, ... |
+| Aggregations | `{agg_col}_{group_by}_{func}` |
+| Ratios | `{numerator}_to_{denominator}_ratio` |
+| Flags | `{col}_flag` |
+| Missing indicators | `{col}_was_missing` |
+
+## Compatibility
+
+Code must run on Python 3.8 with the minimum versions in `pyproject.toml`. Put new dependencies in both `pyproject.toml` and `setup.py`.

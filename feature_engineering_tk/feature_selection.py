@@ -69,7 +69,7 @@ class FeatureSelector(FeatureEngineeringBase):
     Example:
         >>> selector = FeatureSelector(df, target_column='target')
         >>> selected = selector.select_by_variance(threshold=0.1)
-        >>> selected = selector.select_by_target_correlation(threshold=0.3)
+        >>> selected = selector.select_by_target_correlation(k=10)
         >>> selected_df, auto_selector = select_features_auto(df, 'target', task='classification')
     """
 
@@ -221,6 +221,14 @@ class FeatureSelector(FeatureEngineeringBase):
                                       exclude_columns: Optional[List[str]] = None) -> List[str]:
         """
         Select top k features most correlated with target.
+
+        Args:
+            k: Number of features to select
+            method: 'pearson', 'spearman' or 'kendall'
+            exclude_columns: Columns to leave out. The target is always left out.
+
+        Returns:
+            List of selected feature names, strongest first
 
         Raises:
             ValueError: If target_column is not set
@@ -440,7 +448,16 @@ class FeatureSelector(FeatureEngineeringBase):
 
     def select_by_missing_values(self, threshold: float = 0.5,
                                   exclude_columns: Optional[List[str]] = None) -> List[str]:
-        """Select features with missing values below threshold."""
+        """
+        Select features with missing values below threshold.
+
+        Args:
+            threshold: Maximum share of missing values, between 0 and 1
+            exclude_columns: Columns to leave out. The target is always left out.
+
+        Returns:
+            List of selected feature names
+        """
         if exclude_columns is None:
             exclude_columns = []
 
@@ -458,7 +475,15 @@ class FeatureSelector(FeatureEngineeringBase):
         return selected
 
     def get_feature_importance_df(self, sort: bool = True) -> pd.DataFrame:
-        """Get a dataframe of feature scores from the last selection method."""
+        """
+        Get a dataframe of feature scores from the last selection method.
+
+        Args:
+            sort: If True, highest score first
+
+        Returns:
+            DataFrame with feature, score and score_type, empty if nothing was scored
+        """
         if not self.feature_scores:
             logger.warning("No feature scores available. Run a selection method first")
             return pd.DataFrame()

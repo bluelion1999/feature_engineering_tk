@@ -56,7 +56,15 @@ class DataAnalyzer(FeatureEngineeringBase):
         return missing.reset_index(drop=True)
 
     def get_numeric_summary(self, percentiles: Optional[List[float]] = None) -> pd.DataFrame:
-        """Get summary statistics for numeric columns."""
+        """
+        Get summary statistics for numeric columns.
+
+        Args:
+            percentiles: Percentiles to include, between 0 and 1. Default quartiles.
+
+        Returns:
+            DataFrame in the format of DataFrame.describe()
+        """
         if percentiles is None:
             percentiles = [0.25, 0.5, 0.75]
 
@@ -67,7 +75,15 @@ class DataAnalyzer(FeatureEngineeringBase):
         return self.df[numeric_cols].describe(percentiles=percentiles)
 
     def get_categorical_summary(self, max_unique: int = 50) -> pd.DataFrame:
-        """Get summary for categorical columns."""
+        """
+        Get summary for categorical columns.
+
+        Args:
+            max_unique: Columns with more distinct values than this are left out
+
+        Returns:
+            DataFrame with one row per column: distinct values and the most common value
+        """
         # get_string_columns() matches object dtype, pandas' native
         # StringDtype (default for string columns in pandas >= 3.0),
         # pyarrow-backed ArrowDtype string columns, and Categorical dtype.
@@ -94,7 +110,16 @@ class DataAnalyzer(FeatureEngineeringBase):
         return pd.DataFrame(summary)
 
     def detect_outliers_iqr(self, columns: Optional[List[str]] = None, multiplier: float = 1.5) -> Dict[str, pd.Series]:
-        """Detect outliers using IQR method."""
+        """
+        Detect outliers using IQR method.
+
+        Args:
+            columns: Columns to check. If None, uses all numeric columns.
+            multiplier: How many IQRs beyond the quartiles a value must be
+
+        Returns:
+            Dict of column name to boolean mask, for columns that have outliers
+        """
         if columns is None:
             columns = get_numeric_columns(self.df)
         else:
@@ -117,7 +142,16 @@ class DataAnalyzer(FeatureEngineeringBase):
         return outliers
 
     def detect_outliers_zscore(self, columns: Optional[List[str]] = None, threshold: float = 3.0) -> Dict[str, pd.Series]:
-        """Detect outliers using Z-score method."""
+        """
+        Detect outliers using Z-score method.
+
+        Args:
+            columns: Columns to check. If None, uses all numeric columns.
+            threshold: How many standard deviations from the mean a value must be
+
+        Returns:
+            Dict of column name to boolean mask, for columns that have outliers
+        """
         if columns is None:
             columns = get_numeric_columns(self.df)
         else:
@@ -141,7 +175,16 @@ class DataAnalyzer(FeatureEngineeringBase):
         return outliers
 
     def get_correlation_matrix(self, method: str = 'pearson', min_correlation: float = 0.0) -> pd.DataFrame:
-        """Get correlation matrix for numeric columns."""
+        """
+        Get correlation matrix for numeric columns.
+
+        Args:
+            method: 'pearson', 'spearman' or 'kendall'
+            min_correlation: Weaker correlations than this are replaced with NaN
+
+        Returns:
+            Correlation matrix, empty if there are fewer than 2 numeric columns
+        """
         numeric_cols = get_numeric_columns(self.df)
 
         if len(numeric_cols) < 2:
@@ -156,7 +199,16 @@ class DataAnalyzer(FeatureEngineeringBase):
         return corr_matrix
 
     def get_high_correlations(self, threshold: float = 0.7, method: str = 'pearson') -> pd.DataFrame:
-        """Find pairs of highly correlated features."""
+        """
+        Find pairs of highly correlated features.
+
+        Args:
+            threshold: Minimum absolute correlation
+            method: 'pearson', 'spearman' or 'kendall'
+
+        Returns:
+            DataFrame with feature_1, feature_2 and correlation, strongest first
+        """
         corr_matrix = self.get_correlation_matrix(method=method)
 
         if corr_matrix.empty:

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- **Split the documentation into focused pages** under `docs/`: a guide per task, a generated API reference, upgrade notes and developer pages. `README.md` is now a short introduction and `CLAUDE.md` holds only rules and links.
+- **Fixed README examples that did nothing.** The preprocessing, feature engineering and complete pipeline examples called methods without `inplace=True`, discarded the results, and then read back the original data. Others used a parameter or columns that don't exist.
+- **Documentation is now tested**: guide examples run, links resolve, and the API reference must match the code.
+- Described the parameters of ten methods that had no parameter documentation or a wrong example.
+
 ## [3.0.1] - 2026-12-30
 
 ### Fixed

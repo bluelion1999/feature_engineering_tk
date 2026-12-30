@@ -1,0 +1,90 @@
+# Feature engineering
+
+```python
+import numpy as np
+import pandas as pd
+from feature_engineering_tk import FeatureEngineer
+
+rng = np.random.default_rng(0)
+n = 200
+df = pd.DataFrame({
+    'age': rng.integers(18, 80, n),
+    'salary': rng.lognormal(11, 0.5, n),
+    'revenue': rng.uniform(100, 1000, n),
+    'city': rng.choice(['Oslo', 'Lima'], n),
+    'education': rng.choice(['High School', 'Bachelor', 'Master'], n),
+    'date': pd.date_range('2025-01-01', periods=n),
+})
+engineer = FeatureEngineer(df)
+```
+
+By default a method returns a changed copy and leaves the engineer as it was. Pass `inplace=True` to change the engineer and chain calls:
+
+```python
+features = (
+    engineer
+    .create_ratio_features('salary', 'revenue', name='salary_ratio', inplace=True)
+    .create_log_transform(['salary'], inplace=True)
+    .get_dataframe()
+)
+```
+
+The remaining examples each return a new DataFrame.
+
+## Encoding
+
+```python
+engineer.encode_categorical_onehot(['city'], drop_first=True, prefix={'city': 'c'})
+engineer.encode_categorical_label(['city'])
+engineer.encode_categorical_ordinal('education', categories=['High School', 'Bachelor', 'Master'])
+```
+
+## Scaling and transforms
+
+```python
+engineer.scale_features(['age', 'salary'], method='standard')  # or 'minmax', 'robust'
+engineer.create_log_transform(['salary'])  # shifts columns that contain values <= 0
+engineer.create_sqrt_transform(['revenue'])  # skips columns with negative values
+```
+
+## New features
+
+```python
+engineer.create_polynomial_features(['age', 'revenue'], degree=2)
+engineer.create_binning('age', bins=4, strategy='quantile')
+engineer.create_binning('salary', bins=[0, 50_000, 100_000, np.inf], labels=['low', 'medium', 'high'])
+engineer.create_datetime_features('date', features=['month', 'dayofweek', 'is_weekend'])
+engineer.create_aggregations(group_by='city', agg_column='salary', agg_funcs=['mean', 'std'])
+engineer.create_flag_features('age', condition=lambda age: age >= 65, flag_name='is_senior')
+```
+
+A ratio with a zero denominator is extremely large, because a tiny `epsilon` is added to the denominator. You get a warning when this happens.
+
+## Saving fitted encoders and scalers
+
+Every encoding or scaling call stores what it fitted, even with `inplace=False`. Start from a fresh `FeatureEngineer` so that you save only what you need.
+
+```python
+engineer = FeatureEngineer(df)
+engineer.encode_categorical_onehot(['city'], inplace=True)
+engineer.scale_features(['age'], inplace=True)
+engineer.save_transformers('transformers.joblib')
+
+loaded = FeatureEngineer(df)
+loaded.load_transformers('transformers.joblib')
+print(list(loaded.encoders), list(loaded.scalers))  # ['city_onehot'] ['standard_scaler']
+```
+
+Loading does not apply them. Calling `encode_...` or `scale_features` again fits to the new data, which gives different results from training. Apply the stored scikit-learn objects yourself:
+
+```python
+new = pd.DataFrame({'age': [30, 60], 'city': ['Lima', 'Paris']})
+
+new['age'] = loaded.scalers['standard_scaler'].transform(new[['age']])
+
+encoder = loaded.encoders['city_onehot']  # expects text, with missing values as 'nan'
+encoded = encoder.transform(new[['city']].astype(str).fillna('nan'))
+new[encoder.get_feature_names_out()] = encoded  # 'Paris' was never seen, so it is all zeros
+```
+
+Only load files you trust: joblib files can run code when loaded.

@@ -18,6 +18,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`encode_categorical_label()` sorted numbers as text**, so 10 came before 2. Codes for numeric columns now follow numeric order. Encoders that are already saved keep their old codes.
 - **`detect_outliers_iqr()` flagged every unusual value in columns that are mostly one value.** When both quartiles are equal, the column is now skipped with a warning, as in `handle_outliers()`. This also affects `has_outliers` in `analyze_target_distribution()`.
 - **Stored one-hot encoders didn't match numbers by value** when the column had pandas' `category` type.
+- **`DataPreprocessor` methods lost data without saying so:**
+  - `handle_outliers(action='remove')` also removed ordinary rows that shared an index label with an outlier.
+  - `clean_string_columns()` and `handle_whitespace_variants()` turned numbers in text columns into missing values. Values that aren't text are now kept.
+  - `remove_high_cardinality_columns()` removed nearly every decimal measurement, such as income. Columns with decimals are now kept, and `validate_data_quality()` no longer reports them.
+  - `remove_duplicates()` ignored unknown names in `subset`, so rows that weren't duplicates could be removed. It now removes nothing and warns.
+  - `sample_data()` without `n` or `frac` kept a single row. It now raises `ValueError`.
+  - `remove_constant_columns()` removed every column of a DataFrame without rows.
+- **`convert_dtypes()` changed what values mean.** 300 became 44 as `int8`, and the text `'False'` and missing values became `True` as `bool`. These now raise `ValidationError`. Dropping decimals gives a warning.
+- **`handle_outliers(action='replace', replace_with='mean')` included the outliers in the mean**, so the replacement could be an outlier itself.
+- **Nullable integer columns crashed** when filled with a fractional mean or median, or clipped to a fraction. Filling a `category` column with a new value crashed too.
+- **`rename_columns()` could give two columns the same name**, and ignored unknown names. It now raises `ValidationError` for the first and warns about the second. `reorder_columns()` duplicated a column that was listed twice.
+- **`validate_data_quality()` crashed on a DataFrame without rows.**
+- **JSON reports stored true and false as text**, so `"False"` counted as true, and small counts as text too. They were also invalid JSON when a value was missing. Missing values are now `null` and infinite ones `"Infinity"`.
+- **HTML and Markdown reports broke on names containing `<`, `&` or `|`**, and all reports crashed when columns were named with numbers.
+- **`export_summary(format='json')` crashed on some parameters**, such as the type `float`, and left a damaged file.
 
 ## [3.1.2] - 2026-12-30
 

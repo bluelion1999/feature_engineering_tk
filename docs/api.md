@@ -70,7 +70,7 @@ Create it with `DataPreprocessor(df)`.
 - **`convert_dtypes(dtype_map, inplace=False)`**: Convert column data types.
 - **`clip_values(column, lower=None, upper=None, inplace=False)`**: Clip values in a column to specified range.
 - **`remove_constant_columns(inplace=False)`**: Remove columns with constant values.
-- **`remove_high_cardinality_columns(threshold=0.95, inplace=False)`**: Remove columns with very high cardinality.
+- **`remove_high_cardinality_columns(threshold=0.95, inplace=False)`**: Remove columns with very high cardinality, such as identifiers.
 - **`filter_rows(condition, inplace=False)`**: Filter rows based on a condition.
 - **`drop_columns(columns, inplace=False)`**: Drop specified columns.
 - **`rename_columns(rename_map, inplace=False)`**: Rename columns.
@@ -78,7 +78,7 @@ Create it with `DataPreprocessor(df)`.
 - **`apply_custom_function(column, func, new_column=None, inplace=False)`**: Apply a custom function to a column.
 - **`reset_index_clean(inplace=False)`**: Reset index and drop the old index.
 - **`sample_data(n=None, frac=None, random_state=None, inplace=False)`**: Sample data from the dataframe.
-- **`clean_string_columns(columns, operations=None, inplace=False)`**: Clean string columns with common operations.
+- **`clean_string_columns(columns, operations=None, inplace=False)`**: Clean string columns with common operations. Values that aren't text are kept.
 - **`handle_whitespace_variants(columns, inplace=False)`**: Standardize whitespace variants in categorical columns.
 - **`extract_string_length(columns, suffix='_length', inplace=False)`**: Create length features from string columns.
 - **`validate_data_quality()`**: Comprehensive data quality validation report.

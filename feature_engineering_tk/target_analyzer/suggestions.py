@@ -243,7 +243,7 @@ class SuggestionsMixin:
                 top_features = corr_df[related].head(2)['feature'].tolist()
                 if len(top_features) >= 2:
                     suggestions.append({
-                        'feature': ', '.join(top_features),
+                        'feature': ', '.join(map(str, top_features)),
                         'suggestion': 'Create interaction terms (multiplication, ratios)',
                         'reason': 'Both features are significantly correlated with the target',
                         'priority': 'medium'

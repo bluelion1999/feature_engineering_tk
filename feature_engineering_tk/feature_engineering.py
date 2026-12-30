@@ -711,7 +711,7 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         aggregated = {}
         for func in agg_funcs:
-            agg_name = f"{agg_column}_{'_'.join(group_by)}_{func}"
+            agg_name = f"{agg_column}_{'_'.join(map(str, group_by))}_{func}"
             try:
                 aggregated[agg_name] = df_result.groupby(group_by)[agg_column].transform(func)
             except Exception as e:

@@ -7,7 +7,10 @@ Contains report generation and export methods.
 import pandas as pd
 import json
 import logging
+from html import escape
 from typing import Dict, Any
+
+from ..utils import map_strings, to_json_types
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -143,11 +146,15 @@ class ReportingMixin:
 
     def _export_json(self, filepath: str, report_data: Dict[str, Any]) -> None:
         """Export report as JSON."""
-        with open(filepath, 'w') as f:
-            json.dump(report_data, f, indent=2, default=str)
+        content = json.dumps(to_json_types(report_data), indent=2)
+        with open(filepath, 'w', encoding='utf-8') as f:
+            f.write(content)
 
     def _export_markdown(self, filepath: str, report_data: Dict[str, Any]) -> None:
         """Export report as Markdown with table of contents and callout boxes."""
+        # Names and values from the data must not break tables or be read as HTML
+        report_data = map_strings(report_data, lambda text: text.replace('|', '\\|').replace('<', '&lt;')
+                                  .replace('\n', ' '))
         lines = []
 
         # Header
@@ -380,6 +387,7 @@ class ReportingMixin:
 
     def _export_html(self, filepath: str, report_data: Dict[str, Any]) -> None:
         """Export report as HTML with collapsible sections and improved styling."""
+        report_data = map_strings(report_data, escape)
         html = f"""<!DOCTYPE html>
 <html>
 <head>
@@ -677,7 +685,7 @@ class ReportingMixin:
                 html += '<div class="success-box">No missing values detected.</div>'
 
             if quality['constant_features']:
-                html += '<div class="warning-box"><strong>Constant Features (remove these):</strong> ' + ', '.join(quality['constant_features']) + '</div>'
+                html += '<div class="warning-box"><strong>Constant Features (remove these):</strong> ' + ', '.join(map(str, quality['constant_features'])) + '</div>'
 
             if quality['leakage_suspects']:
                 html += '<div class="danger-box"><strong>Potential Data Leakage:</strong><ul>'

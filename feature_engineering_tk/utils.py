@@ -6,7 +6,7 @@ all feature engineering toolkit classes.
 """
 
 import logging
-from typing import List, Optional, Union
+from typing import Any, Callable, List, Optional, Union
 import pandas as pd
 import numpy as np
 
@@ -309,3 +309,47 @@ def encode_categories(X: pd.DataFrame) -> pd.DataFrame:
         codes[col] = col_codes
 
     return pd.DataFrame(codes, index=X.index)
+
+
+def has_decimals(values: pd.Series) -> bool:
+    """Check whether a column holds measurements: decimal numbers that aren't all whole."""
+    if not pd.api.types.is_float_dtype(values):
+        return False
+    known = values.dropna().astype(float)
+    return bool((np.isfinite(known) & (known % 1 != 0)).any())
+
+
+def map_strings(value: Any, function: Callable[[str], str]) -> Any:
+    """Return a copy of nested dicts and lists with a function applied to every string, keys included."""
+    if isinstance(value, dict):
+        return {map_strings(key, function): map_strings(item, function) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [map_strings(item, function) for item in value]
+    return function(value) if isinstance(value, str) else value
+
+
+def to_json_types(value: Any) -> Any:
+    """
+    Return a copy of nested data that json.dumps() writes as valid JSON.
+
+    NumPy numbers and booleans become Python ones, missing values become None,
+    infinite numbers become 'Infinity' or '-Infinity', and anything else that
+    JSON doesn't have becomes text.
+    """
+    if isinstance(value, dict):
+        return {str(key): to_json_types(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set, np.ndarray, pd.Series, pd.Index)):
+        return [to_json_types(item) for item in value]
+    if value is None or value is pd.NaT or value is pd.NA:
+        return None
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(value, (int, np.integer)):
+        return int(value)
+    if isinstance(value, (float, np.floating)):
+        if np.isnan(value):
+            return None
+        if np.isinf(value):
+            return 'Infinity' if value > 0 else '-Infinity'
+        return float(value)
+    return str(value)

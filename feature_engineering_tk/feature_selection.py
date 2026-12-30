@@ -1,6 +1,7 @@
 import pandas as pd
 import numpy as np
 import logging
+from functools import partial
 from sklearn.feature_selection import (
     SelectKBest, f_classif, f_regression, mutual_info_classif,
     mutual_info_regression, chi2, VarianceThreshold
@@ -11,6 +12,7 @@ from typing import List, Optional, Tuple, Union, Dict, Callable, Any
 from .base import FeatureEngineeringBase
 from .utils import (
     validate_columns,
+    encode_categories,
     get_numeric_columns,
     get_feature_columns
 )
@@ -18,14 +20,6 @@ from .exceptions import ColumnNotFoundError, DataTypeError, InvalidMethodError
 
 # Configure logging
 logger = logging.getLogger(__name__)
-
-# A non-numeric column with more distinct values than this, and with more than
-# this share of its values distinct, looks like an identifier, not a category.
-_ID_MIN_DISTINCT = 20
-_ID_DISTINCT_RATIO = 0.5
-
-# Results of pd.api.types.infer_dtype for date and time values
-_DATETIME_KINDS = {'datetime64', 'datetime', 'date', 'timedelta64', 'timedelta', 'time', 'period'}
 
 
 def _eta_squared(feature: pd.Series, groups: pd.Series) -> float:
@@ -42,48 +36,6 @@ def _eta_squared(feature: pd.Series, groups: pd.Series) -> float:
             return np.nan
         by_group = deviations.groupby(groups[known], observed=True)
         return float((by_group.size() * by_group.mean() ** 2).sum() / total)
-
-
-def _encode_categories(X: pd.DataFrame) -> pd.DataFrame:
-    """
-    Replace usable non-numeric columns with integer codes, for scoring only.
-
-    Missing values get a code of their own (-1). Datetime-like columns, columns
-    that look like identifiers and columns with unhashable values are left out
-    with a warning. Columns with a single value are left out too.
-    """
-    codes = {}
-    for col in X.columns:
-        series = X[col]
-        if (getattr(series.dtype, 'kind', 'O') in 'mM'
-                or pd.api.types.infer_dtype(series, skipna=True) in _DATETIME_KINDS):
-            logger.warning(f"Column '{col}' holds dates or times, skipping. "
-                           "Extract datetime features first to have it considered")
-            continue
-
-        if isinstance(series.dtype, pd.CategoricalDtype):
-            col_codes = series.cat.codes.to_numpy()
-        else:
-            try:
-                col_codes = pd.factorize(series)[0]
-            except TypeError:
-                logger.warning(f"Column '{col}' holds unhashable values, skipping")
-                continue
-
-        known = col_codes[col_codes >= 0]
-        n_distinct = len(np.unique(known))
-        if n_distinct > _ID_MIN_DISTINCT and n_distinct / len(known) > _ID_DISTINCT_RATIO:
-            logger.warning(f"Column '{col}' looks like an identifier "
-                           f"({n_distinct} distinct values in {len(known)} rows), skipping")
-            continue
-
-        if len(np.unique(col_codes)) < 2:
-            logger.info(f"Column '{col}' has a single value, skipping")
-            continue
-
-        codes[col] = col_codes
-
-    return pd.DataFrame(codes, index=X.index)
 
 
 def _impute_medians(X: pd.DataFrame) -> pd.DataFrame:
@@ -165,6 +117,7 @@ class FeatureSelector(FeatureEngineeringBase):
 
         if not feature_cols:
             logger.warning("No numeric features available for variance-based selection")
+            self.selected_features = []
             return []
 
         selector = VarianceThreshold(threshold=threshold)
@@ -243,6 +196,7 @@ class FeatureSelector(FeatureEngineeringBase):
 
         if len(feature_cols) < 2:
             logger.warning("Not enough features for correlation-based selection")
+            self.selected_features = feature_cols
             return feature_cols
 
         too_similar = (self.df[feature_cols].corr(method=method).abs() > threshold).to_numpy()
@@ -298,6 +252,7 @@ class FeatureSelector(FeatureEngineeringBase):
 
         if not feature_cols:
             logger.warning("No numeric features available for correlation-based selection")
+            self.selected_features = []
             return []
 
         correlations = self.df[feature_cols].corrwith(self.df[self.target_column], method=method).abs()
@@ -370,6 +325,7 @@ class FeatureSelector(FeatureEngineeringBase):
 
         if not feature_cols:
             logger.warning("No numeric features available for statistical test selection")
+            self.selected_features = []
             return []
 
         if score_func is None:
@@ -381,8 +337,9 @@ class FeatureSelector(FeatureEngineeringBase):
             score_func_map = {
                 'f_classif': f_classif,
                 'f_regression': f_regression,
-                'mutual_info_classif': mutual_info_classif,
-                'mutual_info_regression': mutual_info_regression,
+                # Unseeded, these draw from (and advance) the global numpy random state
+                'mutual_info_classif': partial(mutual_info_classif, random_state=42),
+                'mutual_info_regression': partial(mutual_info_regression, random_state=42),
                 'chi2': chi2
             }
             if isinstance(score_func, str):
@@ -456,7 +413,7 @@ class FeatureSelector(FeatureEngineeringBase):
             candidates = [col for col in self.df.columns if col not in exclude_columns]
 
         X, y = self._labelled_rows(candidates)
-        encoded = _encode_categories(X[[col for col in candidates if col not in numeric_cols]])
+        encoded = encode_categories(X[[col for col in candidates if col not in numeric_cols]])
         feature_cols = [col for col in candidates if col in numeric_cols or col in encoded.columns]
 
         if not feature_cols:

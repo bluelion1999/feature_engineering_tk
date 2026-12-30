@@ -14,7 +14,7 @@ from scipy.stats import chi2_contingency, f_oneway, pearsonr, spearmanr
 from sklearn.feature_selection import mutual_info_classif, mutual_info_regression
 from sklearn.metrics import r2_score
 
-from ..utils import get_feature_columns, get_numeric_columns
+from ..utils import encode_categories, get_feature_columns, get_numeric_columns
 from .. import statistical_utils
 
 # Configure logging
@@ -56,6 +56,7 @@ def _select_group_test(groups: List[pd.Series]) -> Tuple[str, bool, List[str]]:
     testable = [g for g in groups if len(g) >= 2]
     unequal_variances = (
         len(testable) >= 2
+        and any(g.nunique() > 1 for g in testable)  # undefined if no group varies
         and not statistical_utils.check_homogeneity_of_variance(testable)['equal_variances']
     )
     if unequal_variances:
@@ -520,6 +521,10 @@ class StatisticalMixin:
         """
         Calculate mutual information between features and target.
 
+        String, categorical and boolean features are treated as discrete, with
+        missing values as a category of their own. Constant, datetime and
+        identifier-like categorical columns are left out.
+
         Args:
             feature_columns: List of features. If None, uses all columns except target.
 
@@ -551,8 +556,12 @@ class StatisticalMixin:
 
         numeric_features = get_numeric_columns(self.df, columns=feature_columns)
 
-        if not numeric_features:
-            logger.warning("No numeric features found for mutual information analysis")
+        categorical = encode_categories(
+            self.df[[col for col in feature_columns if col not in numeric_features]])
+        features = numeric_features + categorical.columns.tolist()
+
+        if not features:
+            logger.warning("No usable features found for mutual information analysis")
             return pd.DataFrame()
 
         # fillna(0) is required by sklearn's MI estimators (they don't accept NaN),
@@ -575,12 +584,11 @@ class StatisticalMixin:
                 "calling analyze_mutual_information()."
             )
 
-        X = self.df[numeric_features].fillna(0)
+        X = pd.concat([self.df[numeric_features].fillna(0), categorical], axis=1)
+        discrete = np.array([col in categorical.columns for col in features])
         y = self.df[self.target_column].dropna()
 
-        common_idx = X.index.intersection(y.index)
-        X = X.loc[common_idx]
-        y = y.loc[common_idx]
+        X = X[self.df[self.target_column].notna()]
 
         if len(y) < 10:
             logger.warning("Insufficient data for mutual information analysis")
@@ -588,7 +596,7 @@ class StatisticalMixin:
 
         try:
             if self.task == 'classification':
-                mi_scores = mutual_info_classif(X, y, random_state=42)
+                mi_scores = mutual_info_classif(X, y, discrete_features=discrete, random_state=42)
 
                 # Fixed absolute bound (see docstring): does not depend on other
                 # features' scores, so a feature can only approach 1.0 by genuinely
@@ -597,12 +605,12 @@ class StatisticalMixin:
                 normalized_mi = mi_scores / max_mi if max_mi > 0 else np.zeros_like(mi_scores)
 
                 results = pd.DataFrame({
-                    'feature': numeric_features,
+                    'feature': features,
                     'mutual_info': mi_scores,
                     'normalized_mi': normalized_mi
                 })
             else:
-                mi_scores = mutual_info_regression(X, y, random_state=42)
+                mi_scores = mutual_info_regression(X, y, discrete_features=discrete, random_state=42)
 
                 # Relative-rank aid only -- see docstring for why regression has no
                 # defensible absolute [0, 1] normalization the way classification does.
@@ -610,7 +618,7 @@ class StatisticalMixin:
                 relative_mi = mi_scores / max_mi if max_mi > 0 else np.zeros_like(mi_scores)
 
                 results = pd.DataFrame({
-                    'feature': numeric_features,
+                    'feature': features,
                     'mutual_info': mi_scores,
                     'relative_mi': relative_mi
                 })

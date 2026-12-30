@@ -223,10 +223,27 @@ class FeatureEngineer(FeatureEngineeringBase):
             return self
         return df_result
 
+    def _scaler_key(self, method: str, columns: List[str]) -> str:
+        """Return the storage key for a scaler, reusing the key already held by the same columns."""
+        base_key = key = f"{method}_scaler"
+        suffix = 1
+        while key in self.scalers:
+            if list(getattr(self.scalers[key], 'feature_names_in_', [])) == list(columns):
+                break
+            suffix += 1
+            key = f"{base_key}_{suffix}"
+        return key
+
     def scale_features(self, columns: List[str], method: str = 'standard',
                        inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
         """
         Scale numeric features using specified method.
+
+        The fitted scaler is stored in `self.scalers` as '{method}_scaler'.
+        Scaling different columns with the same method stores further scalers
+        as '{method}_scaler_2', '{method}_scaler_3', and so on; scaling the
+        same columns again replaces their scaler. Each scaler's
+        `feature_names_in_` lists the columns it was fitted on.
 
         Args:
             columns: List of columns to scale
@@ -282,7 +299,7 @@ class FeatureEngineer(FeatureEngineeringBase):
             return df_result if not inplace else self
 
         df_result[valid_cols] = scaler.fit_transform(df_result[valid_cols])
-        self.scalers[f"{method}_scaler"] = scaler
+        self.scalers[self._scaler_key(method, valid_cols)] = scaler
         logger.info(f"Scaled {len(valid_cols)} columns using {method} method")
 
         # Fixed: Update self.df when inplace=True

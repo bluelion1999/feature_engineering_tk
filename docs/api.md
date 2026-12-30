@@ -126,6 +126,17 @@ Create it with `FeatureSelector(df, target_column=None)`.
 - **`apply_selection(selected_features=None, keep_target=True)`**: Return a copy of the dataframe with only the selected features.
 - **`get_selected_features()`**: Return the list of selected features.
 
+## FeaturePipeline
+
+Learn feature steps from training data and apply them unchanged to new data.
+
+Create it with `FeaturePipeline(steps)`.
+
+- **`fit(X, y=None)`**: Learn every step's values from training data.
+- **`fit_transform(X, y=None)`**: Learn from training data and return it transformed.
+- **`transform(X)`**: Apply the learned steps to data.
+- **`get_feature_names_out(input_features=None)`**: Get the names of the columns that transform returns.
+
 ## Functions
 
 - **`quick_analysis(df)`**: Perform a quick comprehensive analysis of a dataframe.

@@ -1,0 +1,105 @@
+# Pipelines for new data
+
+`FeaturePipeline` learns from your training data, then applies exactly the same steps to anything you give it later. Use it when you will score new data, hold out a test set or cross-validate.
+
+```python
+import numpy as np
+import pandas as pd
+from feature_engineering_tk import FeaturePipeline
+
+rng = np.random.default_rng(0)
+n = 400
+X = pd.DataFrame({
+    'age': rng.integers(18, 80, n).astype(float),
+    'income': rng.lognormal(10, 0.6, n),
+    'plan': rng.choice(['basic', 'plus', 'pro'], n),
+    'city': rng.choice(['Lima', 'Oslo'], n),
+})
+y = (X['age'] + rng.normal(0, 10, n) > 50).astype(int)
+X.loc[:20, 'age'] = np.nan
+X_train, X_test, y_train, y_test = X[:300], X[300:], y[:300], y[300:]
+```
+
+## Fit once, apply anywhere
+
+List the steps as `(name, columns)` or `(name, columns, options)`. They run in order, so a step can use a column that an earlier one made. Leave the target out.
+
+```python
+features = FeaturePipeline([
+    ('impute', ['age'], {'strategy': 'median'}),
+    ('log', ['income']),
+    ('onehot', ['plan']),
+    ('aggregate', ['income'], {'group_by': 'city', 'agg_funcs': ['mean']}),
+    ('scale', ['age', 'income_log', 'income_city_mean']),
+    ('drop', ['city', 'income']),
+])
+
+train_features = features.fit_transform(X_train)
+test_features = features.transform(X_test)  # same columns, using values from training
+```
+
+## Cross-validate a whole model
+
+Inside a scikit-learn pipeline, every fold learns its own values, so the held-out rows never influence the features.
+
+```python
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import cross_val_score
+from sklearn.pipeline import make_pipeline
+
+model = make_pipeline(features, LogisticRegression())
+print(cross_val_score(model, X_train, y_train).mean())
+
+model.fit(X_train, y_train)
+print(model.score(X_test, y_test))
+```
+
+## Save and load
+
+```python
+import joblib
+
+joblib.dump(model, 'model.joblib')
+joblib.load('model.joblib').predict(X_test)
+```
+
+Only load files you trust, and load them with the same package versions that saved them. A `flag` condition written as a `lambda` can't be saved; use a named function or a plain value.
+
+## Steps
+
+| Step | Does | Options (default) |
+|---|---|---|
+| `impute` | Fill missing values | `strategy`: median, mean, mode, fill_value (median); `fill_value` |
+| `indicate_missing` | Mark missing values in a new column | `suffix` (`_was_missing`) |
+| `cap_outliers` | Limit extreme values | `method`: iqr, zscore (iqr); `multiplier` (1.5); `threshold` (3.0) |
+| `onehot` | One column per category | `drop_first` (False); `dummy_na` (False); `prefix`: names by column |
+| `ordinal` | Number the categories | `categories`: ordered list by column (sorted) |
+| `scale` | Put columns on a common scale | `method`: standard, minmax, robust (standard) |
+| `log`, `sqrt` | Transform into a new column | None |
+| `bin` | Group numbers into bins | `bins`: count or edges (5); `strategy`: quantile, uniform (quantile); `labels` |
+| `polynomial` | Powers and products | `degree`: 2 or 3 (2); `interaction_only` (False) |
+| `ratio` | Divide the first column by the second | `name`; `epsilon` (1e-8) |
+| `aggregate` | Statistics of each row's group | `group_by` (required); `agg_funcs` (mean, std) |
+| `datetime` | Parts of a date | `features`; `format` |
+| `flag` | 1 where a condition holds | `condition`: value or function (required); `flag_name` |
+| `drop` | Remove columns | None |
+
+- `bin` returns bin numbers, unless you pass `labels`.
+- Text dates need a `format`, such as `'%d/%m/%Y'`. Otherwise pandas guesses it from each batch, and `01/02` could change meaning.
+- `aggregate` with `sum` or `count` describes the training data, not the new data.
+
+## When new data looks different
+
+| New data has | Result |
+|---|---|
+| A missing column | `ColumnNotFoundError` |
+| Extra columns | Left out, with a warning |
+| A category not seen in training | All zeros for `onehot`, -1 for `ordinal`, with a warning |
+| A group not seen in training | Missing, with a warning |
+| Values below what `log` or `sqrt` can handle | Missing, with a warning |
+| Infinite numbers | `ValidationError` from `scale`. In training, from every step that learns from numbers, except `cap_outliers` with `iqr` |
+| Numbers beyond the training range | The first or last bin, or missing if you gave the edges |
+
+Add an `impute` step after `aggregate`, `log` or `sqrt` if your model can't handle missing values.
+
+Steps that remove rows, such as dropping duplicates, belong in [`DataPreprocessor`](preprocessing.md), before you split the features from the target.

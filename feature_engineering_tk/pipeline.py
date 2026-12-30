@@ -1,0 +1,172 @@
+"""A scikit-learn transformer that learns feature steps once and applies them to new data."""
+
+import logging
+from typing import Any, List, Optional, Tuple
+
+import numpy as np
+import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin
+
+from ._pipeline_steps import Step, build_step
+from .exceptions import (
+    ColumnNotFoundError,
+    EmptyDataFrameError,
+    TransformerNotFittedError,
+    ValidationError,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class FeaturePipeline(TransformerMixin, BaseEstimator):
+    """
+    Learn feature steps from training data and apply them unchanged to new data.
+
+    Works on its own, or inside scikit-learn's Pipeline, cross_val_score() and
+    GridSearchCV, which refit it on each training fold. Save it with joblib.
+
+    Args:
+        steps: List of (name, columns) or (name, columns, options), run in order.
+            Names: impute, indicate_missing, cap_outliers, onehot, ordinal, scale,
+            log, sqrt, bin, polynomial, ratio, aggregate, datetime, flag, drop.
+            Columns that no step uses pass through unchanged.
+
+    Example:
+        >>> pipe = FeaturePipeline([
+        ...     ('impute', ['age'], {'strategy': 'median'}),
+        ...     ('onehot', ['plan']),
+        ...     ('scale', ['age']),
+        ... ])
+        >>> pipe.fit(X_train)
+        >>> pipe.transform(X_new)
+    """
+
+    def __init__(self, steps: List[Tuple]):
+        self.steps = steps
+
+    def fit(self, X: pd.DataFrame, y: Any = None) -> 'FeaturePipeline':
+        """
+        Learn every step's values from training data.
+
+        Args:
+            X: Training features, without the target
+            y: Ignored, accepted for scikit-learn
+
+        Returns:
+            Self
+
+        Raises:
+            TypeError: If X is not a DataFrame, or steps is not a list
+            ValidationError: If a step is invalid or can't learn from the data
+        """
+        self._fit(X)
+        return self
+
+    def fit_transform(self, X: pd.DataFrame, y: Any = None) -> pd.DataFrame:
+        """
+        Learn from training data and return it transformed.
+
+        Args:
+            X: Training features, without the target
+            y: Ignored, accepted for scikit-learn
+
+        Returns:
+            Transformed DataFrame, the same as fit(X).transform(X)
+        """
+        return self._fit(X)
+
+    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
+        """
+        Apply the learned steps to data.
+
+        Args:
+            X: Data with at least the columns seen in fit, in any order
+
+        Returns:
+            DataFrame with the same columns for every call, and one row per input row
+
+        Raises:
+            TransformerNotFittedError: If fit has not been called
+            ColumnNotFoundError: If a column seen in fit is missing
+        """
+        self._check_fitted()
+        self._check_dataframe(X)
+        expected = list(self.feature_names_in_)
+        _require_columns(X, expected)
+        extra = [column for column in X.columns if column not in set(expected)]
+        if extra:
+            logger.warning(f"Columns not seen in training are left out: {extra}")
+        X = X[expected]
+        for step in self.fitted_steps_:
+            X = _apply(step, X)
+        return X.copy()
+
+    def get_feature_names_out(self, input_features: Optional[Any] = None) -> np.ndarray:
+        """
+        Get the names of the columns that transform returns.
+
+        Args:
+            input_features: Ignored, accepted for scikit-learn
+
+        Returns:
+            Array of column names
+
+        Raises:
+            TransformerNotFittedError: If fit has not been called
+        """
+        self._check_fitted()
+        return self.feature_names_out_.copy()
+
+    def _fit(self, X: pd.DataFrame) -> pd.DataFrame:
+        self._check_dataframe(X)
+        if X.empty:
+            raise EmptyDataFrameError("Cannot fit a FeaturePipeline on an empty DataFrame")
+        if not isinstance(self.steps, list):
+            raise TypeError(f"steps must be a list, got {type(self.steps).__name__}")
+
+        fitted = []
+        result = X
+        for step in [build_step(spec) for spec in self.steps]:
+            _require_columns(result, step.required)
+            step.fit(result)
+            result = _apply(step, result)
+            fitted.append(step)
+
+        # Set only once everything has worked, so a failed fit keeps the earlier one
+        self.fitted_steps_ = fitted
+        self.feature_names_in_ = np.asarray(X.columns, dtype=object)
+        self.n_features_in_ = X.shape[1]
+        self.feature_names_out_ = np.asarray(result.columns, dtype=object)
+        return result.copy()
+
+    def _check_fitted(self) -> None:
+        if not hasattr(self, 'fitted_steps_'):
+            raise TransformerNotFittedError('FeaturePipeline')
+
+    @staticmethod
+    def _check_dataframe(X: Any) -> None:
+        if not isinstance(X, pd.DataFrame):
+            raise TypeError(f"X must be a pandas DataFrame, got {type(X).__name__}. If it comes from another "
+                            "scikit-learn transformer, call set_output(transform='pandas') on that one.")
+        if not X.columns.is_unique:
+            raise ValidationError(f"Column names must be unique. Repeated: {list(X.columns[X.columns.duplicated()])}")
+
+
+def _require_columns(X: pd.DataFrame, columns: List[str]) -> None:
+    for column in columns:
+        if column not in X.columns:
+            raise ColumnNotFoundError(column, list(X.columns))
+
+
+def _apply(step: Step, X: pd.DataFrame) -> pd.DataFrame:
+    """Return a new DataFrame with a step's changes. New columns go at the end."""
+    changes = step.apply(X)
+    kept = X.drop(columns=changes.removed)
+    taken = [name for name in changes.new if name in kept.columns]
+    if taken:
+        raise ValidationError(f"A step would create columns that already exist: {taken}")
+    for column, values in changes.replaced.items():
+        kept[column] = values
+    if not changes.new:
+        return kept
+    return pd.concat([kept, pd.DataFrame(changes.new, index=X.index)], axis=1)

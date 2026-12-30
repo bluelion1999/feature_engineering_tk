@@ -9,7 +9,7 @@ from feature_engineering_tk import statistical_utils
 API_PATH = Path(__file__).parent / 'api.md'
 
 CLASSES = [toolkit.DataAnalyzer, toolkit.TargetAnalyzer, toolkit.DataPreprocessor,
-           toolkit.FeatureEngineer, toolkit.FeatureSelector]
+           toolkit.FeatureEngineer, toolkit.FeatureSelector, toolkit.FeaturePipeline]
 FUNCTIONS = [toolkit.quick_analysis, toolkit.select_features_auto]
 
 HEADER = """# API reference
@@ -37,9 +37,11 @@ def _entry(name, obj):
 
 
 def _public_methods(cls):
-    """Yield public methods in the order they are written, base classes first."""
+    """Yield this package's public methods in the order they are written, base classes first."""
     seen = set()
     for base in reversed(cls.__mro__):
+        if not base.__module__.startswith(toolkit.__name__):
+            continue  # scikit-learn's own methods vary by version
         for name, member in vars(base).items():
             if inspect.isfunction(member) and not name.startswith('_') and name not in seen:
                 seen.add(name)

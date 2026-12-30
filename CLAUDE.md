@@ -49,7 +49,7 @@ python docs/generate_api.py                    # after changing a public method 
 ## Easy to get wrong
 
 - `select_features_auto()` returns `(DataFrame, FeatureSelector)`, and the DataFrame can contain unencoded text columns.
-- `load_transformers()` restores fitted objects but doesn't apply them. Calling an `encode_` or `scale_` method again refits.
+- `load_transformers()` restores fitted objects but doesn't apply them. Calling an `encode_` or `scale_` method again refits. `FeaturePipeline` is the way to transform new data.
 - Group comparisons can report ANOVA, Welch's ANOVA or Kruskal-Wallis as `test_type`.
 - Close figures in tests with `plt.close(fig)`.
 - Running the notebooks writes files into `examples/`. Run copies elsewhere.

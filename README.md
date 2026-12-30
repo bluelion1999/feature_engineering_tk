@@ -31,6 +31,29 @@ pip install feature-engineering-tk
 
 **Requirements:** Python 3.8+
 
+## What's New in v3.0.0
+
+**More trustworthy statistics and feature selection.** This release corrects cases where the toolkit gave misleading answers.
+
+- **Welch's ANOVA** is used when group variances differ, which prevents inflated false positives
+- **FDR correction** is no longer broken by a constant column
+- **Automatic feature selection** considers categorical columns, ignores measurement units, handles missing values, and keeps the more predictive of two correlated features
+- **Task detection** recognizes rounded continuous targets, such as prices, as regression
+- **Scalers** fitted on different columns are all kept when you save transformers
+- **VIF** values are now computed with an intercept, so expect them to differ from earlier versions
+
+**Upgrading from v2.x:**
+
+| If you... | Then... |
+|---|---|
+| Fit a model directly on `select_features_auto()` output | Encode the categorical columns first, or pass `include_categorical=False` |
+| Have more than 20 integer class labels | Pass `task='classification'` to `TargetAnalyzer` |
+| Read `normalized_mi` for regression targets | Read `relative_mi` instead |
+| Catch `ValueError` for a missing target column | Catch `ColumnNotFoundError` |
+| Check for an empty list when a selection method fails | Catch the exception instead |
+
+See the [changelog](https://github.com/bluelion1999/feature_engineering_tk/blob/master/CHANGELOG.md) for the full list.
+
 ## What's New in v2.4.3
 
 **Pandas Compatibility Fix:**
@@ -58,8 +81,6 @@ This release focuses on critical bug fixes to improve reliability and edge case 
 - **Implemented zscore outlier capping** - now supports both IQR and zscore methods for capping action
 - **Added mode imputation warning** - warns when multiple modes detected during missing value imputation
 - **Improved groupby validation** - optimized efficiency for single-class target scenarios
-
-All fixes verified with comprehensive test-driven development (218 tests passing).
 
 ## What's New in v2.4.0
 
@@ -594,11 +615,12 @@ correlations = analyzer.analyze_feature_correlations(
 - Levene's test for homogeneity of variance
 - Sample size validation
 - Chi-square expected frequency checks
-- Automatic fallback to non-parametric tests (Kruskal-Wallis) when assumptions violated
+- Automatic choice of test: Welch's ANOVA for unequal variances, Kruskal-Wallis for non-normal data, standard ANOVA otherwise
 
 **Effect Sizes (Practical Significance):**
 - Cohen's d for t-tests (small: 0.2, medium: 0.5, large: 0.8)
 - Eta-squared (η²) for ANOVA
+- Epsilon-squared (ε²) for Kruskal-Wallis
 - Cramér's V for chi-square tests
 - Interpretations included (negligible, small, medium, large)
 
@@ -832,7 +854,7 @@ selector = FeatureSelector(df, target_column='target')
 selected = selector.select_by_variance(threshold=0.01)
 print(f"Features with variance > 0.01: {selected}")
 
-# Remove highly correlated features
+# Remove highly correlated features, keeping the one more related to the target
 selected = selector.select_by_correlation(threshold=0.8, method='pearson')
 print(f"Features after correlation filter: {selected}")
 
@@ -876,8 +898,8 @@ auto_selected_df, auto_selector = select_features_auto(
     target_column='target',
     task='classification',
     max_features=20,
-    variance_threshold=0.01,
-    correlation_threshold=0.9
+    correlation_threshold=0.9,
+    include_categorical=True  # Categorical columns are returned unencoded
 )
 print(auto_selector.selected_features)
 ```

@@ -10,6 +10,7 @@ from .target_analyzer import TargetAnalyzer
 from .feature_engineering import FeatureEngineer
 from .preprocessing import DataPreprocessor
 from .feature_selection import FeatureSelector, select_features_auto
+from .pipeline import FeaturePipeline
 from .base import FeatureEngineeringBase
 from .exceptions import (
     MLToolkitError,
@@ -34,6 +35,7 @@ __all__ = [
     'FeatureEngineer',
     'DataPreprocessor',
     'FeatureSelector',
+    'FeaturePipeline',
     'FeatureEngineeringBase',
     # Helper Functions
     'quick_analysis',

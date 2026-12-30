@@ -39,6 +39,8 @@ engineer.encode_categorical_label(['city'])
 engineer.encode_categorical_ordinal('education', categories=['High School', 'Bachelor', 'Master'])
 ```
 
+Label and ordinal encoding leave missing values missing. In ordinal encoding, a value that isn't in `categories` becomes -1, with a warning.
+
 ## Scaling and transforms
 
 ```python
@@ -57,6 +59,8 @@ engineer.create_datetime_features('date', features=['month', 'dayofweek', 'is_we
 engineer.create_aggregations(group_by='city', agg_column='salary', agg_funcs=['mean', 'std'])
 engineer.create_flag_features('age', condition=lambda age: age >= 65, flag_name='is_senior')
 ```
+
+Bin edges you list yourself include the upper edge of each bin but not the lower one. Values outside the edges become missing, with a warning.
 
 A ratio with a zero denominator is extremely large, because a tiny `epsilon` is added to the denominator. You get a warning when this happens.
 
@@ -86,9 +90,9 @@ new = pd.DataFrame({'age': [30, 60], 'city': ['Lima', 'Paris']})
 
 new['age'] = loaded.scalers['standard_scaler'].transform(new[['age']])
 
-encoder = loaded.encoders['city_onehot']  # expects text, with missing values as 'nan'
-encoded = encoder.transform(new[['city']].astype(str).fillna('nan'))
+encoder = loaded.encoders['city_onehot']
+encoded = encoder.transform(new[['city']])
 new[encoder.get_feature_names_out()] = encoded  # 'Paris' was never seen, so it is all zeros
 ```
 
-Only load files you trust: joblib files can run code when loaded.
+The package must be installed wherever you load the file. Only load files you trust: joblib files can run code when loaded.

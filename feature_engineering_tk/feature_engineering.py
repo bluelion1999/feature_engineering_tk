@@ -5,11 +5,11 @@ import joblib
 from itertools import combinations
 from pathlib import Path
 from sklearn.preprocessing import (
-    StandardScaler, MinMaxScaler, RobustScaler, LabelEncoder,
-    OneHotEncoder, OrdinalEncoder
+    StandardScaler, MinMaxScaler, RobustScaler, LabelEncoder
 )
 from typing import List, Optional, Dict, Union, Any
 
+from ._encoders import ObjectOrdinalEncoder, TextOneHotEncoder, _as_objects, _as_text
 from .base import FeatureEngineeringBase
 from .utils import (
     validate_columns,
@@ -26,6 +26,32 @@ from .exceptions import (
 
 # Configure logging
 logger = logging.getLogger(__name__)
+
+
+def _without_overflow(df: pd.DataFrame, columns: List[str]) -> List[pd.Series]:
+    """
+    Return the columns in types that can hold their product.
+
+    Integers wrap around when a result doesn't fit. Integer columns are returned
+    as 64-bit integers if their product fits, and as floats if it doesn't. List a
+    column more than once to allow for its powers.
+    """
+    is_integer = [pd.api.types.is_integer_dtype(df[col]) for col in columns]
+    largest = 1
+    for col, integer in zip(columns, is_integer):
+        if integer:
+            values = df[col].dropna()
+            largest *= max(abs(int(values.min())), abs(int(values.max())), 1) if len(values) else 1
+    dtype = 'int64' if largest <= np.iinfo('int64').max else 'float64'
+
+    widened = []
+    for col, integer in zip(columns, is_integer):
+        values = df[col]
+        if integer:
+            nullable = pd.api.types.is_extension_array_dtype(values.dtype)
+            values = values.astype(dtype.capitalize() if nullable else dtype)
+        widened.append(values)
+    return widened
 
 
 class FeatureEngineer(FeatureEngineeringBase):
@@ -127,8 +153,9 @@ class FeatureEngineer(FeatureEngineeringBase):
         enabling `save_transformers()`/`load_transformers()` plus consistent
         handling of unseen categories at inference time via the stored
         encoder's `handle_unknown='ignore'` setting. The encoder produces the
-        same columns in the same order as this method. It expects values as
-        text, with missing values as 'nan'.
+        same columns in the same order as this method. Give it a DataFrame with
+        the original column. Numbers are matched by value, so 1 and 1.0 are the
+        same category.
 
         Args:
             columns: List of columns to encode
@@ -170,22 +197,23 @@ class FeatureEngineer(FeatureEngineeringBase):
             # get_dummies() defines the returned columns. The encoder stored for
             # save_transformers() is given the same categories in the same order,
             # so that it reproduces them.
-            text = df_result[[col]].astype(object).where(df_result[[col]].notna(), 'nan').astype(str)
+            text = _as_text(df_result[[col]])
             categories = [str(value) for value in pd.Categorical(df_result[col]).categories]
             if dummy_na:
                 categories.append('nan')
             self.encoders.pop(f"{col}_onehot", None)
             if categories:
-                encoder = OneHotEncoder(
+                encoder = TextOneHotEncoder(
                     categories=[np.array(categories, dtype=object)],
                     drop='first' if drop_first else None,
                     handle_unknown='ignore',
                     sparse_output=False
                 )
+                encoder.numeric = pd.api.types.infer_dtype(df_result[col], skipna=True) in (
+                    'integer', 'floating', 'mixed-integer-float')
                 self.encoders[f"{col}_onehot"] = encoder.fit(text)
             else:
                 logger.warning(f"Column '{col}' has no values, so no encoder is stored for it")
-
 
             df_result = pd.concat([df_result, dummies], axis=1)
             df_result = df_result.drop(columns=[col])
@@ -200,6 +228,9 @@ class FeatureEngineer(FeatureEngineeringBase):
                                     inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
         """
         Encode categorical column with ordinal relationship.
+
+        Missing values stay missing. Values that are not in categories become
+        -1, with a warning. The stored encoder treats new data the same way.
 
         Args:
             column: Column name to encode
@@ -221,12 +252,24 @@ class FeatureEngineer(FeatureEngineeringBase):
         if not valid_cols:
             return df_result if not inplace else self
 
-        encoder = OrdinalEncoder(
-            categories=[categories],
+        known = np.empty(len(categories), dtype=object)
+        known[:] = categories
+        if not pd.isna(known).any():
+            # A missing category is encoded as NaN instead of as an unknown value
+            known = np.append(known, np.nan)
+        encoder = ObjectOrdinalEncoder(
+            categories=[known],
             handle_unknown='use_encoded_value',
             unknown_value=-1
         )
-        df_result[column] = encoder.fit_transform(df_result[[column]])
+        encoder.fit(_as_objects(df_result[[column]]))
+        encoded = np.asarray(encoder.transform(df_result[[column]]))[:, 0]
+        unknown = encoded == -1
+        if unknown.any():
+            examples = list(df_result.loc[unknown, column].unique())[:5]
+            logger.warning(f"Column '{column}' has {int(unknown.sum())} row(s) with values that are not in "
+                           f"categories, such as {examples}. They are encoded as -1.")
+        df_result[column] = encoded
         self.encoders[f"{column}_ordinal"] = encoder
         logger.info(f"Ordinal encoded column '{column}' with {len(categories)} categories")
 
@@ -329,7 +372,8 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         Args:
             columns: List of columns to create polynomial features from
-            degree: Polynomial degree (2 or 3)
+            degree: Polynomial degree (2 or 3). Integer columns give 64-bit
+                integers, or floats if a result is too large for them.
             interaction_only: If True, only create interaction terms (no powers).
                 For degree=2, this means pairwise products `{col1}_x_{col2}` for
                 every 2-column combination (no squared terms). For degree=3, this
@@ -363,18 +407,19 @@ class FeatureEngineer(FeatureEngineeringBase):
         if degree == 2:
             if not interaction_only:
                 for col in valid_cols:
-                    df_result[f"{col}_squared"] = df_result[col] ** 2
+                    df_result[f"{col}_squared"] = _without_overflow(df_result, [col] * 2)[0] ** 2
                     features_created += 1
 
             for i, col1 in enumerate(valid_cols):
                 for col2 in valid_cols[i + 1:]:
-                    df_result[f"{col1}_x_{col2}"] = df_result[col1] * df_result[col2]
+                    first, second = _without_overflow(df_result, [col1, col2])
+                    df_result[f"{col1}_x_{col2}"] = first * second
                     features_created += 1
 
         elif degree == 3 and not interaction_only:
             for col in valid_cols:
-                df_result[f"{col}_squared"] = df_result[col] ** 2
-                df_result[f"{col}_cubed"] = df_result[col] ** 3
+                df_result[f"{col}_squared"] = _without_overflow(df_result, [col] * 2)[0] ** 2
+                df_result[f"{col}_cubed"] = _without_overflow(df_result, [col] * 3)[0] ** 3
                 features_created += 2
 
         elif degree == 3 and interaction_only:
@@ -385,9 +430,8 @@ class FeatureEngineer(FeatureEngineeringBase):
                 )
             else:
                 for col1, col2, col3 in combinations(valid_cols, 3):
-                    df_result[f"{col1}_x_{col2}_x_{col3}"] = (
-                        df_result[col1] * df_result[col2] * df_result[col3]
-                    )
+                    first, second, third = _without_overflow(df_result, [col1, col2, col3])
+                    df_result[f"{col1}_x_{col2}_x_{col3}"] = first * second * third
                     features_created += 1
 
         logger.info(f"Created {features_created} polynomial features")
@@ -406,7 +450,9 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         Args:
             column: Column name to bin
-            bins: Number of bins or list of bin edges
+            bins: Number of bins or list of bin edges. Each bin includes its upper
+                edge but not its lower one. Values outside the edges become
+                missing, with a warning.
             labels: Labels for bins (optional)
             strategy: Binning strategy ('quantile' or 'uniform')
             inplace: If True, modifies internal dataframe. Default False.
@@ -434,13 +480,14 @@ class FeatureEngineer(FeatureEngineeringBase):
         if not valid_cols:
             return df_result if not inplace else self
 
-        if strategy == 'quantile' and isinstance(bins, int) and df_result[column].nunique(dropna=True) == 1:
+        counted = isinstance(bins, (int, np.integer))
+        if strategy == 'quantile' and counted and df_result[column].nunique(dropna=True) == 1:
             raise ConstantColumnError(column, 'quantile binning')
 
         new_col_name = f"{column}_binned"
 
         try:
-            if isinstance(bins, int):
+            if counted:
                 if strategy == 'quantile':
                     df_result[new_col_name] = pd.qcut(
                         df_result[column],
@@ -460,6 +507,10 @@ class FeatureEngineer(FeatureEngineeringBase):
                     bins=bins,
                     labels=labels
                 )
+                outside = int((df_result[new_col_name].isna() & df_result[column].notna()).sum())
+                if outside:
+                    logger.warning(f"Column '{column}' has {outside} value(s) outside the bin edges. They are "
+                                   f"missing in '{new_col_name}'. The lowest edge itself is not in any bin.")
             logger.info(f"Binned column '{column}' into '{new_col_name}'")
         except Exception as e:
             logger.error(f"Error binning column '{column}': {e}")
@@ -492,6 +543,9 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         for col in valid_cols:
             values = df_result[col]
+            if pd.api.types.is_integer_dtype(values):
+                # Adding the offset could overflow a small integer type
+                values = values.astype('Float64' if pd.api.types.is_extension_array_dtype(values.dtype) else 'float64')
             below_all = values == -np.inf
             if below_all.any():
                 logger.warning(f"Column '{col}' contains negative infinity, which has no logarithm. "

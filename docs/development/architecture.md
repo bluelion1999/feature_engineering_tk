@@ -12,6 +12,7 @@
 | `feature_engineering.py` | `FeatureEngineer`, with fitted `encoders` and `scalers` |
 | `feature_selection.py` | `FeatureSelector`, `select_features_auto()` |
 | `pipeline.py` | `FeaturePipeline`: input checks and running the steps |
+| `_encoders.py` | The scikit-learn encoders that `FeatureEngineer` stores |
 | `_pipeline_steps.py` | One class per pipeline step, listed in `STEPS` |
 
 `target_analyzer/` contains `core.py` (setup, task detection, distributions), `statistical.py` (tests, correlations, mutual information), `quality.py` (data quality, VIF, recommendations), `suggestions.py` (features and models), `visualization.py` and `reporting.py`.

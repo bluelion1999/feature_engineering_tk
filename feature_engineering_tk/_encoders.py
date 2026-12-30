@@ -1,0 +1,65 @@
+"""The encoders FeatureEngineer stores. They extend scikit-learn's to accept columns as they are."""
+
+from decimal import Decimal, InvalidOperation
+from typing import Any, List, Optional
+
+import numpy as np
+import pandas as pd
+from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder
+
+
+def _as_objects(X: pd.DataFrame) -> pd.DataFrame:
+    """Return X as Python objects, with every kind of missing value as NaN."""
+    return X.astype(object).where(X.notna(), np.nan)
+
+
+def _as_text(X: pd.DataFrame) -> pd.DataFrame:
+    """Return X as text, with missing values as 'nan'."""
+    return X.astype(object).where(X.notna(), 'nan').astype(str)
+
+
+def _as_number(text: str) -> Optional[Decimal]:
+    # Decimal is exact, so large identifiers stay distinct
+    try:
+        return Decimal(text)
+    except InvalidOperation:
+        return None
+
+
+def _match_numbers(values: pd.Series, categories: List[str]) -> pd.Series:
+    """Rewrite numbers, given as text, the way the category with the same value is written."""
+    written = {_as_number(category): category for category in categories if category != 'nan'}
+    names = {value: value if value in categories else written.get(_as_number(value), value)
+             for value in values.unique()}
+    return values.map(names)
+
+
+class TextOneHotEncoder(OneHotEncoder):
+    """
+    One-hot encoder for one column, fitted on its values as text.
+
+    Missing values are the text 'nan'. If the column held numbers, `numeric` is
+    set and they are matched by value, because integers become floats in pandas
+    as soon as one value is missing, and 1.0 is not the same text as 1.
+    """
+
+    numeric = False
+
+    def transform(self, X: Any) -> Any:
+        if isinstance(X, pd.DataFrame):
+            X = _as_text(X)
+            if self.numeric and X.shape[1] == 1:
+                X = X.apply(_match_numbers, categories=list(self.categories_[0]))
+        return super().transform(X)
+
+
+class ObjectOrdinalEncoder(OrdinalEncoder):
+    """
+    Ordinal encoder fitted on Python objects.
+
+    scikit-learn looks up values in a numeric column by assuming the categories
+    are sorted, which would give wrong codes for an order such as [3, 1, 2].
+    """
+
+    def transform(self, X: Any) -> Any:
+        return super().transform(_as_objects(X) if isinstance(X, pd.DataFrame) else X)

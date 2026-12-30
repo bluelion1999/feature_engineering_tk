@@ -26,7 +26,7 @@ from .exceptions import (
 )
 from . import statistical_utils
 
-__version__ = '3.0.1'
+__version__ = '3.1.0'
 
 __all__ = [
     # Main Classes

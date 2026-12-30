@@ -168,7 +168,10 @@ class TestWelchAnova:
         assert result['statistic'] == pytest.approx(t.statistic ** 2)
         assert result['pvalue'] == pytest.approx(t.pvalue)
         assert result['df_between'] == 1
-        assert result['df_within'] == pytest.approx(t.df)
+        # Welch-Satterthwaite; ttest_ind only exposes df from scipy 1.11
+        va, vb = a.var(ddof=1) / 40, b.var(ddof=1) / 15
+        expected_df = (va + vb) ** 2 / (va ** 2 / 39 + vb ** 2 / 14)
+        assert result['df_within'] == pytest.approx(expected_df)
 
     def test_ignores_nan(self):
         a, b = [1.0, 2.0, 4.0], [3.0, 9.0, 5.0]

@@ -19,7 +19,7 @@
 
 ## Where logic belongs
 
-- `FeaturePipeline` is a scikit-learn estimator, so `__init__` only stores `steps`. A new step needs a class, an entry in `STEPS`, a row in the [guide](../guides/pipelines.md) and a line in `ALL_STEPS` in the tests, which checks it against the whole contract.
+- `FeaturePipeline` is a scikit-learn estimator, so `__init__` only stores `steps`. A new step needs a class, an entry in `STEPS`, a row in the [guide](../guides/pipelines.md) and a line in `ALL_STEPS` in the tests, which checks it against the whole contract. A step that learns from the target overrides `fit_apply()` instead of `fit()` and needs its own tests, as in `tests/test_target_encoding.py`.
 - The other five main classes inherit from `FeatureEngineeringBase`. Don't write another `__init__` check or `get_dataframe()`.
 - Column checks go through `utils.py`, so that every class treats dtypes the same way.
 - Outlier detection and VIF live in `DataAnalyzer`. `DataPreprocessor` and `TargetAnalyzer` delegate to it.

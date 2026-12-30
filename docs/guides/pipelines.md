@@ -22,7 +22,7 @@ X_train, X_test, y_train, y_test = X[:300], X[300:], y[:300], y[300:]
 
 ## Fit once, apply anywhere
 
-List the steps as `(name, columns)` or `(name, columns, options)`. They run in order, so a step can use a column that an earlier one made. Leave the target out.
+List the steps as `(name, columns)` or `(name, columns, options)`. They run in order, so a step can use a column that an earlier one made. Leave the target out of the data.
 
 ```python
 features = FeaturePipeline([
@@ -54,6 +54,29 @@ model.fit(X_train, y_train)
 print(model.score(X_test, y_test))
 ```
 
+## Columns with many categories
+
+One-hot encoding a column with hundreds of values gives hundreds of columns. There are two alternatives:
+
+```python
+many = X_train.assign(shop=rng.integers(0, 60, len(X_train)).astype(str))
+
+shops = FeaturePipeline([
+    ('group_rare', ['plan'], {'min_share': 0.05}),  # rarer values become 'other'
+    ('onehot', ['plan']),
+    ('target_encode', ['shop']),  # shop_target: the average of y for that shop
+    ('drop', ['city']),
+])
+encoded = shops.fit_transform(many, y_train)  # needs the target
+```
+
+**Use `fit_transform()` for the training rows.** It encodes each row from other rows only. Calling `transform()` on the training rows includes each row's own target, and a model trained on that looks far better than it is. Inside a scikit-learn pipeline this is handled for you.
+
+- Categories with few rows are pulled towards the overall average. Raise `smoothing` to pull harder.
+- For a target with three or more classes, you get one column per class. If the classes are numbers, pass `task='classification'`.
+- Missing values count as a category.
+- Use the result for prediction, not for significance tests: p-values of an encoded column are too small.
+
 ## Save and load
 
 ```python
@@ -74,6 +97,8 @@ Only load files you trust, and load them with the same package versions that sav
 | `cap_outliers` | Limit extreme values | `method`: iqr, zscore (iqr); `multiplier` (1.5); `threshold` (3.0) |
 | `onehot` | One column per category | `drop_first` (False); `dummy_na` (False); `prefix`: names by column |
 | `ordinal` | Number the categories | `categories`: ordered list by column (sorted) |
+| `group_rare` | Replace uncommon categories | `min_share` of the rows (0.01); `other`: their new name (`'other'`) |
+| `target_encode` | Average target of the category | `smoothing` (10); `folds` (5); `task`: auto, classification, regression (auto); `random_state` (42) |
 | `scale` | Put columns on a common scale | `method`: standard, minmax, robust (standard) |
 | `log`, `sqrt` | Transform into a new column | None |
 | `bin` | Group numbers into bins | `bins`: count or edges (5); `strategy`: quantile, uniform (quantile); `labels` |
@@ -94,7 +119,7 @@ Only load files you trust, and load them with the same package versions that sav
 |---|---|
 | A missing column | `ColumnNotFoundError` |
 | Extra columns | Left out, with a warning |
-| A category not seen in training | All zeros for `onehot`, -1 for `ordinal`, with a warning |
+| A category not seen in training | All zeros for `onehot`, -1 for `ordinal`, the overall average for `target_encode`, with a warning. `'other'` for `group_rare` |
 | A group not seen in training | Missing, with a warning |
 | Values below what `log` or `sqrt` can handle | Missing, with a warning |
 | Infinite numbers | `ValidationError` from `scale`. In training, from every step that learns from numbers, except `cap_outliers` with `iqr` |

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`target_encode` step in `FeaturePipeline`** replaces a category with its average target, for columns with many categories. `fit_transform()` encodes each training row without using its own target, so the target doesn't leak. See the [guide](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/pipelines.md).
+- **`group_rare` step in `FeaturePipeline`** replaces uncommon categories, and ones not seen in training, with `'other'`.
+
 ### Fixed
 
 - **`suggest_feature_engineering()` suggested binning for noise.** For classification it did so for about 94% of unrelated features, because it only required that the class averages were similar. It now also requires that the classes are spread differently across the feature's range (chi-square test, 1% false discovery rate), and suggests up to three features, strongest first.

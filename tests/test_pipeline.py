@@ -48,6 +48,7 @@ ALL_STEPS = {
     'onehot': ('onehot', ['plan', 'city', 'visits']),
     'onehot_options': ('onehot', ['plan', 'city'], {'drop_first': True, 'dummy_na': True, 'prefix': {'plan': 'p'}}),
     'ordinal': ('ordinal', ['plan', 'city'], {'categories': {'plan': ['basic', 'plus', 'pro']}}),
+    'group_rare': ('group_rare', ['plan', 'city', 'visits'], {'min_share': 0.13}),
     'scale_standard': ('scale', ['age', 'visits']),
     'scale_minmax': ('scale', ['age'], {'method': 'minmax'}),
     'scale_robust': ('scale', ['age'], {'method': 'robust'}),

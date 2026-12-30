@@ -79,6 +79,8 @@ A leakage suspect is a feature that nearly determines the target, so check wheth
 
 For regression, polynomial features are suggested only when a squared term is significant at the 1% level and explains at least 20% more variance than a straight line. Interactions are suggested only between features that are significantly correlated with the target.
 
+When target encoding or grouping rare categories is suggested, use the `target_encode` and `group_rare` steps of [`FeaturePipeline`](pipelines.md#columns-with-many-categories).
+
 For classification, binning is suggested for features whose class averages are similar but whose classes are spread differently across the range, such as one class lying in the middle of the other.
 
 ## Reports

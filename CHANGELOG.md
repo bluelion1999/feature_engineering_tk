@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.2] - 2026-12-30
+
 ### Fixed
 
 - **`create_polynomial_features()` returned wrong numbers for integer columns** when a result didn't fit the column's type. In an `int32` column, 60,000 squared became -694,967,296. Results are now 64-bit integers, or floats if they are too large for that. `FeaturePipeline` had the same problem.

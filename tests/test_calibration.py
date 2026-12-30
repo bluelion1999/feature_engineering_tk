@@ -87,3 +87,30 @@ def test_fdr_correction_controls_false_discoveries():
         power.append(len(set(found) & real) / 20)
     assert np.mean(false_discovery_proportions) <= 0.07
     assert np.mean(power) >= 0.9
+
+
+@pytest.mark.parametrize('draw', [
+    pytest.param(lambda r, n: (r.normal(size=n), r.normal(size=n)), id='normal-noise'),
+    pytest.param(lambda r, n: (r.lognormal(size=n), r.lognormal(size=n)), id='skewed-noise'),
+    pytest.param(lambda r, n: (lambda x: (x, x + x * r.normal(size=n)))(r.lognormal(size=n)), id='linear-growing-spread'),
+])
+def test_polynomial_suggestion_rarely_fires_without_curvature(draw):
+    """The suggestion tests at 1%. Allow for skewed data and Monte Carlo error."""
+    rng = np.random.default_rng(0)
+    fired = 0
+    for _ in range(400):
+        x, y = draw(rng, 200)
+        found = TargetAnalyzer(pd.DataFrame({'x': x, 'y': y}), 'y', task='regression').suggest_feature_engineering()
+        fired += any('polynomial' in s['suggestion'] for s in found)
+    assert fired / 400 <= 0.05
+
+
+def test_polynomial_suggestion_finds_real_curvature():
+    rng = np.random.default_rng(0)
+    fired = 0
+    for _ in range(100):
+        x = rng.normal(size=200)
+        df = pd.DataFrame({'x': x, 'y': 0.5 * x ** 2 + rng.normal(size=200)})
+        found = TargetAnalyzer(df, 'y', task='regression').suggest_feature_engineering()
+        fired += any('polynomial' in s['suggestion'] for s in found)
+    assert fired >= 95

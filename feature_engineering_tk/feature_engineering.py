@@ -491,13 +491,19 @@ class FeatureEngineer(FeatureEngineeringBase):
         valid_cols = validate_numeric_columns(df_result, columns)
 
         for col in valid_cols:
-            min_val = df_result[col].min()
+            values = df_result[col]
+            below_all = values == -np.inf
+            if below_all.any():
+                logger.warning(f"Column '{col}' contains negative infinity, which has no logarithm. "
+                               f"Those rows are NaN in '{col}_log'.")
+                values = values.mask(below_all)
+            min_val = values.min()
             if min_val <= 0:
                 offset = abs(min_val) + 1
-                df_result[f"{col}_log"] = np.log(df_result[col] + offset)
+                df_result[f"{col}_log"] = np.log(values + offset)
                 logger.info(f"Log transformed column '{col}' with offset {offset}")
             else:
-                df_result[f"{col}_log"] = np.log(df_result[col])
+                df_result[f"{col}_log"] = np.log(values)
                 logger.info(f"Log transformed column '{col}'")
 
         # Fixed: Update self.df when inplace=True
@@ -552,6 +558,10 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         Returns:
             DataFrame with extracted datetime features
+
+        Raises:
+            InvalidMethodError: If a feature name is unknown
+            ValidationError: If the column can't be converted to datetime
         """
         df_result = self.df if inplace else self.df.copy()
 
@@ -559,14 +569,6 @@ class FeatureEngineer(FeatureEngineeringBase):
         valid_cols = validate_columns(df_result, column)
         if not valid_cols:
             return df_result if not inplace else self
-
-        if not pd.api.types.is_datetime64_any_dtype(df_result[column]):
-            try:
-                df_result[column] = pd.to_datetime(df_result[column])
-                logger.info(f"Converted column '{column}' to datetime")
-            except Exception as e:
-                logger.error(f"Could not convert '{column}' to datetime: {e}")
-                return df_result if not inplace else self
 
         if features is None:
             features = ['year', 'month', 'day', 'dayofweek', 'hour', 'minute', 'quarter']
@@ -587,16 +589,21 @@ class FeatureEngineer(FeatureEngineeringBase):
             'is_month_end': lambda x: x.dt.is_month_end.astype(int),
         }
 
-        features_created = 0
         for feature in features:
-            if feature in feature_extractors:
-                try:
-                    df_result[f"{column}_{feature}"] = feature_extractors[feature](df_result[column])
-                    features_created += 1
-                except Exception as e:
-                    logger.warning(f"Could not extract feature '{feature}': {e}")
+            if feature not in feature_extractors:
+                raise InvalidMethodError(feature, list(feature_extractors))
 
-        logger.info(f"Created {features_created} datetime features from column '{column}'")
+        if not pd.api.types.is_datetime64_any_dtype(df_result[column]):
+            try:
+                df_result[column] = pd.to_datetime(df_result[column])
+            except Exception as e:
+                raise ValidationError(f"Could not convert column '{column}' to datetime: {e}") from e
+            logger.info(f"Converted column '{column}' to datetime")
+
+        for feature in features:
+            df_result[f"{column}_{feature}"] = feature_extractors[feature](df_result[column])
+
+        logger.info(f"Created {len(features)} datetime features from column '{column}'")
 
         if inplace:
             self.df = df_result
@@ -619,6 +626,9 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         Returns:
             DataFrame with aggregation features
+
+        Raises:
+            ValidationError: If an aggregation function is unknown or fails
         """
         if agg_funcs is None:
             agg_funcs = ['mean', 'sum', 'std', 'min', 'max']
@@ -639,17 +649,18 @@ class FeatureEngineer(FeatureEngineeringBase):
         if not numeric_cols:
             return df_result if not inplace else self
 
-        features_created = 0
+        aggregated = {}
         for func in agg_funcs:
+            agg_name = f"{agg_column}_{'_'.join(group_by)}_{func}"
             try:
-                agg_name = f"{agg_column}_{'_'.join(group_by)}_{func}"
-                agg_values = df_result.groupby(group_by)[agg_column].transform(func)
-                df_result[agg_name] = agg_values
-                features_created += 1
+                aggregated[agg_name] = df_result.groupby(group_by)[agg_column].transform(func)
             except Exception as e:
-                logger.warning(f"Could not create aggregation with function '{func}': {e}")
+                raise ValidationError(f"Could not aggregate '{agg_column}' with '{func}': {e}") from e
 
-        logger.info(f"Created {features_created} aggregation features")
+        for agg_name, values in aggregated.items():
+            df_result[agg_name] = values
+
+        logger.info(f"Created {len(aggregated)} aggregation features")
 
         if inplace:
             self.df = df_result
@@ -707,13 +718,21 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         Args:
             column: Column to evaluate condition on
-            condition: Condition value or callable
+            condition: One value to match, or a function that takes a value and
+                returns True or False
             flag_name: Name for flag column (auto-generated if None)
             inplace: If True, modifies internal dataframe. Default False.
 
         Returns:
             DataFrame with flag feature
+
+        Raises:
+            ValidationError: If condition is a list, array or Series
         """
+        if pd.api.types.is_list_like(condition):
+            raise ValidationError("condition must be one value or a function. To match several values, "
+                                  "use a function that checks for them.")
+
         df_result = self.df if inplace else self.df.copy()
 
         # Use shared validation utility

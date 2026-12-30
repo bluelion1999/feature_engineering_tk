@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Failed conversions were hidden.** These methods logged a message and returned data that was unconverted or missing columns. They now raise `ValidationError` and change nothing:
+  - `convert_dtypes()` when a column can't be converted
+  - `create_datetime_features()` when the column isn't a date or a feature name is unknown
+  - `create_aggregations()` when a function is unknown or fails
+- **`handle_outliers()` with `method='iqr'` wiped out columns that are mostly one value.** When both quartiles are equal, every other value counted as an outlier, so capping made the column constant and removing deleted those rows. Such columns are now left unchanged, with a warning.
+- **`suggest_feature_engineering()` suggested polynomial features for noise.** In simulations it did so for 44% of unrelated features. The squared term must now be significant (1% level, robust to uneven spread) and explain 20% more variance than a line. Curves centred away from zero are now found too.
+- **`suggest_feature_engineering()` always suggested an interaction** between the top two features of a regression, related to the target or not. Both must now be significantly correlated with it.
+- **One missing target value turned off the polynomial and scaling suggestions** for regression.
+- **`generate_recommendations()` left out leakage suspects for classification**, and could report "No major issues detected" for a copy of the target. It now names the suspects for both tasks.
+- **`analyze_data_quality()` missed transformed copies of a numeric target**, such as its logarithm. It now checks rank correlation as well.
+- **`create_flag_features()` compared a list with the column row by row.** A list, array or Series now raises `ValidationError`; use a function to match several values.
+- **`create_log_transform()` returned an unusable column when one value was negative infinity.** Only that row is now NaN, with a warning.
+
 ## [3.1.0] - 2026-12-30
 
 ### Added

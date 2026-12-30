@@ -60,6 +60,8 @@ engineer.create_flag_features('age', condition=lambda age: age >= 65, flag_name=
 
 A ratio with a zero denominator is extremely large, because a tiny `epsilon` is added to the denominator. You get a warning when this happens.
 
+`create_flag_features()` takes one value or a function. To match several values, use a function: `lambda city: city in ('Oslo', 'Bergen')`.
+
 ## Saving fitted encoders and scalers
 
 To apply the same steps to new data, use [`FeaturePipeline`](pipelines.md), which handles all of this for you.

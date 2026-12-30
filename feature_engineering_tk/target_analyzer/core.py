@@ -29,7 +29,9 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
 
     # Class constants for thresholds
     MAX_NUMERIC_CLASSES = 20  # Numeric targets with more distinct values are treated as regression
-    NONLINEAR_IMPROVEMENT_THRESHOLD = 1.2  # Polynomial must be 20% better than linear
+    NONLINEAR_IMPROVEMENT_THRESHOLD = 1.2  # A squared term must explain 20% more variance than a line
+    CURVATURE_ALPHA = 0.01  # Significance level for the squared term
+    LEAKAGE_CORRELATION_THRESHOLD = 0.99  # Pearson or Spearman, for numeric targets
 
     def __init__(self, df: pd.DataFrame, target_column: str, task: str = 'auto'):
         """

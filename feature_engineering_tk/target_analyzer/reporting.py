@@ -39,8 +39,8 @@ class ReportingMixin:
                 appropriate. Forwarded to analyze_feature_target_relationship().
                 Default True -- a "full" report should include the fullest available
                 analysis.
-            report_effect_sizes: Include effect sizes (Cohen's d / eta-squared /
-                Cramer's V) alongside p-values. Forwarded to
+            report_effect_sizes: Include effect sizes (eta-squared / epsilon-squared /
+                Cramer's V / Pearson r) alongside p-values. Forwarded to
                 analyze_feature_target_relationship(). Default True.
             correct_multiple_tests: Apply Benjamini-Hochberg FDR correction across all
                 feature-target tests. Forwarded to analyze_feature_target_relationship().

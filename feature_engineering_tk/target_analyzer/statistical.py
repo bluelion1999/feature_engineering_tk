@@ -8,7 +8,7 @@ class-wise statistics, correlations, mutual information, and residual analysis.
 import pandas as pd
 import numpy as np
 import logging
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from scipy import stats
 from scipy.stats import chi2_contingency, f_oneway, pearsonr, spearmanr
 from sklearn.feature_selection import mutual_info_classif, mutual_info_regression
@@ -19,6 +19,129 @@ from .. import statistical_utils
 
 # Configure logging
 logger = logging.getLogger(__name__)
+
+# Group size from which group means are treated as approximately normal
+MIN_GROUP_SIZE = 30
+
+
+def _select_group_test(groups: List[pd.Series]) -> Tuple[str, bool, List[str]]:
+    """
+    Check group-comparison assumptions and pick the test they support.
+
+    Args:
+        groups: Non-empty groups without missing values (at least 2)
+
+    Returns:
+        Tuple of (test, assumptions_met, warnings), where test is 'welch',
+        'kruskal' or 'anova' and assumptions_met is True only if every group is
+        large enough, looks normal, and variances are equal.
+    """
+    warnings_list = []
+
+    sample_check = statistical_utils.validate_sample_size(groups, test_type='anova', min_size=MIN_GROUP_SIZE)
+    all_large = sample_check['sufficient']
+    if not all_large:
+        sizes = sample_check['actual_sizes']
+        if len(sizes) <= 10:
+            warnings_list.append(f"Small sample size: {sizes}")
+        else:
+            small = sum(size < MIN_GROUP_SIZE for size in sizes)
+            warnings_list.append(f"Small sample size: {small} of {len(sizes)} groups below n={MIN_GROUP_SIZE}")
+
+    normality_results = [statistical_utils.check_normality(g)['is_normal'] for g in groups if len(g) >= 3]
+    all_normal = bool(normality_results) and all(normality_results)
+
+    # Single-row groups have no variance. Compare the others anyway, so that one
+    # tiny group cannot hide unequal variances.
+    testable = [g for g in groups if len(g) >= 2]
+    unequal_variances = (
+        len(testable) >= 2
+        and not statistical_utils.check_homogeneity_of_variance(testable)['equal_variances']
+    )
+    if unequal_variances:
+        warnings_list.append("Unequal variances detected")
+
+    if unequal_variances and (all_normal or all_large):
+        test = 'welch'
+        if not all_normal:
+            warnings_list.append("Non-normal distribution")
+    elif not all_normal:
+        test = 'kruskal'
+        warnings_list.append("Non-normal distribution; using Kruskal-Wallis")
+    else:
+        test = 'anova'
+
+    variances_verified = len(testable) == len(groups) and not unequal_variances
+    return test, bool(all_large and all_normal and variances_verified), warnings_list
+
+
+def _compare_groups(groups: List[pd.Series],
+                    check_assumptions: bool = False,
+                    report_effect_sizes: bool = False) -> Dict[str, Any]:
+    """
+    Test whether groups differ, choosing the test from the data if requested.
+
+    Without check_assumptions the standard ANOVA F-test is always used. With it:
+    - Unequal variances, and groups normal or all n >= 30: Welch's ANOVA
+    - Otherwise, non-normal groups: Kruskal-Wallis H-test
+    - Otherwise: ANOVA F-test
+
+    Where Welch's ANOVA is undefined (a single-row or zero-variance group),
+    Kruskal-Wallis is used. Where that is undefined too (all values equal), the
+    ANOVA F-test is used and yields a NaN p-value.
+
+    Args:
+        groups: Non-empty groups without missing values (at least 2)
+        check_assumptions: Check assumptions and choose the test accordingly
+        report_effect_sizes: Include the effect size (eta-squared for both
+            ANOVAs, epsilon-squared for Kruskal-Wallis)
+
+    Returns:
+        Dictionary with test_type, statistic and pvalue, plus effect_size and
+        effect_interpretation, and assumptions_met and warnings, if requested.
+    """
+    test, assumptions_met, warnings_list = 'anova', None, []
+    if check_assumptions:
+        test, assumptions_met, warnings_list = _select_group_test(groups)
+
+    welch_undefined = False
+    if test == 'welch':
+        try:
+            welch = statistical_utils.welch_anova(groups)
+            test_name, statistic, pvalue = "Welch's ANOVA", welch['statistic'], welch['pvalue']
+        except ValueError:
+            welch_undefined = True
+            test = 'kruskal'
+
+    if test == 'kruskal':
+        if np.unique(np.concatenate(groups)).size > 1:
+            statistic, pvalue = stats.kruskal(*groups)
+            test_name = 'Kruskal-Wallis H-test'
+            if welch_undefined:
+                warnings_list.append("Welch's ANOVA undefined; using Kruskal-Wallis")
+        else:
+            test = 'anova'
+
+    if test == 'anova':
+        statistic, pvalue = f_oneway(*groups)
+        test_name = 'ANOVA F-test'
+
+    result = {'test_type': test_name, 'statistic': statistic, 'pvalue': pvalue}
+
+    if report_effect_sizes:
+        if test == 'kruskal':
+            effect = statistical_utils.epsilon_squared(statistic, n=sum(len(g) for g in groups))
+            result['effect_size'] = effect['epsilon_squared']
+        else:
+            effect = statistical_utils.eta_squared(groups)
+            result['effect_size'] = effect['eta_squared']
+        result['effect_interpretation'] = effect['interpretation']
+
+    if check_assumptions:
+        result['assumptions_met'] = assumptions_met
+        result['warnings'] = '; '.join(warnings_list) if warnings_list else None
+
+    return result
 
 
 class StatisticalMixin:
@@ -39,25 +162,39 @@ class StatisticalMixin:
 
         For classification:
         - Chi-square test for categorical features
-        - ANOVA F-test for numeric features (with optional assumption checking)
+        - Group comparison for numeric features (values grouped by class)
 
         For regression:
         - Pearson correlation for numeric features
-        - ANOVA F-test for categorical features
+        - Group comparison for categorical features (target grouped by category)
+
+        The group comparison is an ANOVA F-test by default. With
+        check_assumptions=True the test is chosen per feature:
+        - Unequal variances (Levene), and groups normal or all n >= 30: Welch's ANOVA
+        - Otherwise, non-normal groups (Shapiro-Wilk): Kruskal-Wallis H-test
+        - Otherwise: ANOVA F-test
+
+        If Welch's ANOVA is undefined (a single-row or zero-variance group),
+        Kruskal-Wallis is used instead. A constant feature or target gives an
+        ANOVA F-test row with a NaN p-value.
 
         Args:
             feature_columns: List of feature columns to analyze. If None, uses all columns except target.
-            correct_multiple_tests: Apply Benjamini-Hochberg FDR correction (default False for backward compatibility)
+            correct_multiple_tests: Apply Benjamini-Hochberg FDR correction (default False for backward compatibility).
+                NaN p-values are left out of the correction and are never significant.
             alpha: Significance level (default 0.05)
             report_effect_sizes: Include effect sizes in results (default False for backward compatibility)
-            check_assumptions: Validate test assumptions and use robust alternatives if violated (default False for backward compatibility)
+            check_assumptions: Validate test assumptions and use robust alternatives if violated, as
+                described above (default False for backward compatibility)
 
         Returns:
             DataFrame with columns:
             - feature, test_type, statistic, pvalue
             - significant (if correct_multiple_tests=False) OR significant_raw, significant_corrected, pvalue_corrected (if True)
-            - effect_size, effect_interpretation (if report_effect_sizes=True)
-            - assumptions_met, warnings (if check_assumptions=True)
+            - effect_size, effect_interpretation (if report_effect_sizes=True): eta-squared for both
+              ANOVAs, epsilon-squared for Kruskal-Wallis, Cramer's V for chi-square, r for Pearson
+            - assumptions_met, warnings (if check_assumptions=True): assumptions_met is only set for
+              group comparisons; warnings is None where there is nothing to report
         """
         if feature_columns is None:
             feature_columns = get_feature_columns(self.df, exclude_columns=[self.target_column], numeric_only=False)
@@ -84,62 +221,17 @@ class StatisticalMixin:
                         return pd.DataFrame()
 
                     if pd.api.types.is_numeric_dtype(self.df[feature]):
-                        # ANOVA F-test for numeric feature vs categorical target
+                        # Group comparison for numeric feature vs categorical target
                         groups = [group.dropna() for _, group in self.df.groupby(self.target_column)[feature]]
                         groups = [g for g in groups if len(g) > 0]
 
                         if len(groups) < 2:
                             continue
 
-                        result_dict = {'feature': feature}
-                        warnings_list = []
-                        assumptions_dict = {}
-
-                        # Check assumptions if requested
-                        if check_assumptions:
-                            sample_check = statistical_utils.validate_sample_size(groups, test_type='anova', min_size=30)
-                            assumptions_dict['sufficient_sample'] = sample_check['sufficient']
-                            if not sample_check['sufficient']:
-                                warnings_list.append(f"Small sample size: {sample_check['actual_sizes']}")
-
-                            normality_results = [statistical_utils.check_normality(g) for g in groups if len(g) >= 3]
-                            assumptions_dict['all_normal'] = all(r['is_normal'] for r in normality_results) if normality_results else False
-
-                            if len(groups) >= 2 and all(len(g) >= 2 for g in groups):
-                                variance_check = statistical_utils.check_homogeneity_of_variance(groups)
-                                assumptions_dict['equal_variances'] = variance_check['equal_variances']
-                                if not variance_check['equal_variances']:
-                                    warnings_list.append("Unequal variances detected")
-                            else:
-                                assumptions_dict['equal_variances'] = None
-
-                            if not assumptions_dict.get('all_normal', True):
-                                statistic, pvalue = stats.kruskal(*groups)
-                                test_name = 'Kruskal-Wallis H-test'
-                                warnings_list.append("Non-normal distribution; using Kruskal-Wallis")
-                            else:
-                                statistic, pvalue = f_oneway(*groups)
-                                test_name = 'ANOVA F-test'
-                        else:
-                            statistic, pvalue = f_oneway(*groups)
-                            test_name = 'ANOVA F-test'
-
-                        result_dict.update({
-                            'test_type': test_name,
-                            'statistic': statistic,
-                            'pvalue': pvalue
+                        results.append({
+                            'feature': feature,
+                            **_compare_groups(groups, check_assumptions, report_effect_sizes)
                         })
-
-                        if report_effect_sizes and 'ANOVA' in test_name:
-                            effect_size_result = statistical_utils.eta_squared(groups)
-                            result_dict['effect_size'] = effect_size_result['eta_squared']
-                            result_dict['effect_interpretation'] = effect_size_result['interpretation']
-
-                        if check_assumptions:
-                            result_dict['assumptions_met'] = all(assumptions_dict.values()) if assumptions_dict else None
-                            result_dict['warnings'] = '; '.join(warnings_list) if warnings_list else None
-
-                        results.append(result_dict)
 
                     else:
                         # Chi-square test for categorical feature vs categorical target
@@ -205,20 +297,10 @@ class StatisticalMixin:
                         if len(groups) < 2:
                             continue
 
-                        statistic, pvalue = f_oneway(*groups)
-                        result_dict = {
+                        results.append({
                             'feature': feature,
-                            'test_type': 'ANOVA F-test',
-                            'statistic': statistic,
-                            'pvalue': pvalue
-                        }
-
-                        if report_effect_sizes:
-                            effect_size_result = statistical_utils.eta_squared(groups)
-                            result_dict['effect_size'] = effect_size_result['eta_squared']
-                            result_dict['effect_interpretation'] = effect_size_result['interpretation']
-
-                        results.append(result_dict)
+                            **_compare_groups(groups, check_assumptions, report_effect_sizes)
+                        })
 
             except Exception as e:
                 logger.warning(f"Could not analyze feature '{feature}': {e}")
@@ -229,7 +311,13 @@ class StatisticalMixin:
         if df_results.empty:
             return df_results
 
-        if correct_multiple_tests and len(df_results) > 1:
+        if 'warnings' in df_results.columns:
+            # pandas fills rows without warnings with NaN, which is truthy and
+            # would be reported as a warning; keep the documented None instead.
+            warnings_column = df_results['warnings'].astype(object)
+            df_results['warnings'] = warnings_column.where(warnings_column.notna(), None)
+
+        if correct_multiple_tests:
             correction_result = statistical_utils.apply_multiple_testing_correction(
                 df_results['pvalue'].values,
                 method='fdr_bh',
@@ -353,7 +441,8 @@ class StatisticalMixin:
         Args:
             feature_columns: List of numeric features. If None, uses all numeric columns.
             method: Correlation method ('pearson' or 'spearman')
-            include_ci: Include confidence intervals for correlations
+            include_ci: Include confidence intervals for correlations, using the standard
+                error that matches the method (see statistical_utils.calculate_correlation_ci)
             check_linearity: Compare Pearson vs Spearman to detect non-linearity
             confidence_level: Confidence level for CIs (default 0.95)
 
@@ -399,7 +488,8 @@ class StatisticalMixin:
                     ci = statistical_utils.calculate_correlation_ci(
                         corr,
                         n=len(valid_idx),
-                        confidence=confidence_level
+                        confidence=confidence_level,
+                        method=method
                     )
                     result_dict['ci_lower'] = ci['ci_lower']
                     result_dict['ci_upper'] = ci['ci_upper']
@@ -536,6 +626,9 @@ class StatisticalMixin:
         """
         Analyze residuals for regression tasks.
 
+        Normality is tested with Shapiro-Wilk, on a fixed-seed random subsample
+        of 5000 residuals when there are more, so results are reproducible.
+
         Args:
             predictions: Predicted target values (must have same index as self.df)
 
@@ -568,7 +661,8 @@ class StatisticalMixin:
 
         if len(residuals) >= 3:
             try:
-                shapiro_stat, shapiro_p = stats.shapiro(residuals.sample(min(5000, len(residuals))))
+                shapiro_stat, shapiro_p = stats.shapiro(
+                    residuals.sample(min(5000, len(residuals)), random_state=42))
                 results['shapiro_stat'] = shapiro_stat
                 results['shapiro_pvalue'] = shapiro_p
                 results['residuals_normal'] = shapiro_p > 0.05

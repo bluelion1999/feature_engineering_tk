@@ -28,6 +28,7 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
     """
 
     # Class constants for thresholds
+    MAX_NUMERIC_CLASSES = 20  # Numeric targets with more distinct values are treated as regression
     NONLINEAR_IMPROVEMENT_THRESHOLD = 1.2  # Polynomial must be 20% better than linear
 
     def __init__(self, df: pd.DataFrame, target_column: str, task: str = 'auto'):
@@ -67,6 +68,9 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
         """
         Automatically detect whether this is a classification or regression task.
 
+        Non-numeric targets, and numeric targets with at most MAX_NUMERIC_CLASSES
+        distinct values, are classification. All other numeric targets are regression.
+
         Returns:
             str: 'classification' or 'regression'
         """
@@ -81,13 +85,18 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
             unique_count = target.nunique()
             unique_ratio = unique_count / len(target)
 
-            # Heuristics for classification vs regression
-            if unique_count == 2:
+            if unique_count <= self.MAX_NUMERIC_CLASSES:
                 return 'classification'
-            elif unique_count <= 20 or unique_ratio < 0.05:
-                return 'classification'
-            else:
-                return 'regression'
+
+            # A low unique ratio alone does not imply classes: rounded continuous
+            # targets (prices, counts) reach it at any large sample size. Integer
+            # targets are ambiguous, so say how to override.
+            if unique_ratio < 0.05 and (target % 1 == 0).all():
+                logger.warning(
+                    f"Target '{self.target_column}' has {unique_count} distinct integer values; "
+                    "treating it as regression. If these are class labels, pass task='classification'."
+                )
+            return 'regression'
         else:
             return 'classification'
 

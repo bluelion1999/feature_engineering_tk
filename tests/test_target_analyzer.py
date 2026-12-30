@@ -128,6 +128,24 @@ class TestTaskDetection:
         analyzer = TargetAnalyzer(df, target_column='target', task='auto')
         assert analyzer.task == 'regression'
 
+    def test_detect_rounded_continuous_target_as_regression(self, caplog):
+        """Few distinct values relative to n does not make a target categorical."""
+        rng = np.random.default_rng(0)
+        df = pd.DataFrame({
+            'feature': rng.normal(size=50000),
+            'price': rng.normal(300, 50, 50000).round()
+        })
+        with caplog.at_level('WARNING'):
+            analyzer = TargetAnalyzer(df, target_column='price', task='auto')
+        assert analyzer.task == 'regression'
+        assert "task='classification'" in caplog.text
+
+    @pytest.mark.parametrize('n_classes, expected', [(20, 'classification'), (21, 'regression')])
+    def test_detect_integer_target_boundary(self, n_classes, expected):
+        """Up to 20 distinct numeric values is classification, more is regression."""
+        df = pd.DataFrame({'feature': range(2100), 'target': [i % n_classes for i in range(2100)]})
+        assert TargetAnalyzer(df, target_column='target').task == expected
+
     def test_detect_with_categorical_target(self):
         """Test detection with categorical target"""
         df = pd.DataFrame({

@@ -19,6 +19,86 @@ from .exceptions import ColumnNotFoundError, DataTypeError, InvalidMethodError
 # Configure logging
 logger = logging.getLogger(__name__)
 
+# A non-numeric column with more distinct values than this, and with more than
+# this share of its values distinct, looks like an identifier, not a category.
+_ID_MIN_DISTINCT = 20
+_ID_DISTINCT_RATIO = 0.5
+
+# Results of pd.api.types.infer_dtype for date and time values
+_DATETIME_KINDS = {'datetime64', 'datetime', 'date', 'timedelta64', 'timedelta', 'time', 'period'}
+
+
+def _eta_squared(feature: pd.Series, groups: pd.Series) -> float:
+    """Share of the feature's variance explained by the groups; NaN if undefined."""
+    known = feature.notna() & groups.notna()
+    values = feature[known].astype(float)
+    if values.empty:
+        return np.nan
+
+    with np.errstate(invalid='ignore', divide='ignore'):
+        deviations = values - values.mean()
+        total = (deviations ** 2).sum()
+        if not total > 0:
+            return np.nan
+        by_group = deviations.groupby(groups[known], observed=True)
+        return float((by_group.size() * by_group.mean() ** 2).sum() / total)
+
+
+def _encode_categories(X: pd.DataFrame) -> pd.DataFrame:
+    """
+    Replace usable non-numeric columns with integer codes, for scoring only.
+
+    Missing values get a code of their own (-1). Datetime-like columns, columns
+    that look like identifiers and columns with unhashable values are left out
+    with a warning. Columns with a single value are left out too.
+    """
+    codes = {}
+    for col in X.columns:
+        series = X[col]
+        if (getattr(series.dtype, 'kind', 'O') in 'mM'
+                or pd.api.types.infer_dtype(series, skipna=True) in _DATETIME_KINDS):
+            logger.warning(f"Column '{col}' holds dates or times, skipping. "
+                           "Extract datetime features first to have it considered")
+            continue
+
+        if isinstance(series.dtype, pd.CategoricalDtype):
+            col_codes = series.cat.codes.to_numpy()
+        else:
+            try:
+                col_codes = pd.factorize(series)[0]
+            except TypeError:
+                logger.warning(f"Column '{col}' holds unhashable values, skipping")
+                continue
+
+        known = col_codes[col_codes >= 0]
+        n_distinct = len(np.unique(known))
+        if n_distinct > _ID_MIN_DISTINCT and n_distinct / len(known) > _ID_DISTINCT_RATIO:
+            logger.warning(f"Column '{col}' looks like an identifier "
+                           f"({n_distinct} distinct values in {len(known)} rows), skipping")
+            continue
+
+        if len(np.unique(col_codes)) < 2:
+            logger.info(f"Column '{col}' has a single value, skipping")
+            continue
+
+        codes[col] = col_codes
+
+    return pd.DataFrame(codes, index=X.index)
+
+
+def _impute_medians(X: pd.DataFrame) -> pd.DataFrame:
+    """Fill missing numeric values with column medians (0 if a column has no values)."""
+    missing = [col for col in X.columns if X[col].isna().any()]
+    if not missing:
+        return X
+
+    logger.warning(f"Filling missing values with the column median, for scoring only: {missing}")
+    # Nullable integer columns cannot hold a fractional median
+    filled = X[missing].astype(float)
+    X = X.copy()
+    X[missing] = filled.fillna(filled.median()).fillna(0.0)
+    return X
+
 
 class FeatureSelector(FeatureEngineeringBase):
     """
@@ -60,7 +140,21 @@ class FeatureSelector(FeatureEngineeringBase):
 
     def select_by_variance(self, threshold: float = 0.0,
                            exclude_columns: Optional[List[str]] = None) -> List[str]:
-        """Select features based on variance threshold."""
+        """
+        Select numeric features whose variance is above a threshold.
+
+        Variance depends on a column's units, so a threshold above 0 can drop
+        useful features that are measured on a small scale.
+
+        Args:
+            threshold: Features with variance at or below this are dropped. The
+                default of 0 drops only constant features.
+            exclude_columns: Columns to exclude from consideration (target is
+                always excluded automatically)
+
+        Returns:
+            List of selected feature names, empty if no feature passes
+        """
         # Add target column to exclusion list if present
         if exclude_columns is None:
             exclude_columns = []
@@ -74,9 +168,18 @@ class FeatureSelector(FeatureEngineeringBase):
             return []
 
         selector = VarianceThreshold(threshold=threshold)
-        selector.fit(self.df[feature_cols])
+        try:
+            selector.fit(self.df[feature_cols])
+            support = selector.get_support()
+        except ValueError:
+            # scikit-learn raises when no feature passes, after computing the
+            # variances. Any other error comes before that.
+            if not hasattr(selector, 'variances_'):
+                raise
+            logger.warning(f"No numeric feature has variance above {threshold}")
+            support = [False] * len(feature_cols)
 
-        selected = [col for col, selected in zip(feature_cols, selector.get_support()) if selected]
+        selected = [col for col, selected in zip(feature_cols, support) if selected]
         self.selected_features = selected
 
         variances = dict(zip(feature_cols, self.df[feature_cols].var()))
@@ -84,10 +187,52 @@ class FeatureSelector(FeatureEngineeringBase):
 
         return selected
 
+    def _target_strength(self, feature_cols: List[str], method: str,
+                         task: Optional[str]) -> pd.Series:
+        """
+        Measure how strongly each numeric feature relates to the target.
+
+        Uses eta-squared for a classification task or a non-numeric target, and
+        absolute correlation otherwise. Undefined strengths are returned as -1.
+        """
+        target = self.df[self.target_column]
+        is_numeric = (pd.api.types.is_numeric_dtype(target)
+                      and not pd.api.types.is_bool_dtype(target))
+
+        if task == 'classification' or not is_numeric:
+            strength = pd.Series({col: _eta_squared(self.df[col], target) for col in feature_cols})
+        else:
+            strength = self.df[feature_cols].corrwith(target, method=method).abs()
+
+        # Rounding keeps floating point noise from deciding between equal features
+        return strength.astype(float).round(10).fillna(-1.0)
+
     def select_by_correlation(self, threshold: float = 0.7,
                                method: str = 'pearson',
-                               exclude_columns: Optional[List[str]] = None) -> List[str]:
-        """Remove highly correlated features, keeping one from each pair."""
+                               exclude_columns: Optional[List[str]] = None,
+                               task: Optional[str] = None) -> List[str]:
+        """
+        Remove highly correlated numeric features, keeping the most useful ones.
+
+        Features are considered from the most to the least strongly related to
+        the target, and each is kept unless its absolute correlation with an
+        already kept feature is above the threshold. Ties, and all features when
+        there is no target, are considered in column order.
+
+        Args:
+            threshold: Maximum absolute correlation allowed between kept features
+            method: Correlation method ('pearson', 'spearman' or 'kendall')
+            exclude_columns: Columns to exclude from consideration (target is
+                always excluded automatically)
+            task: 'classification' or 'regression'. Pass 'classification' when a
+                numeric target holds class codes, so that strength is measured by
+                eta-squared (how well the classes separate the feature) instead of
+                by correlation with the codes. Non-numeric targets always use
+                eta-squared.
+
+        Returns:
+            List of selected feature names, in column order
+        """
         # Add target column to exclusion list if present
         if exclude_columns is None:
             exclude_columns = []
@@ -100,15 +245,19 @@ class FeatureSelector(FeatureEngineeringBase):
             logger.warning("Not enough features for correlation-based selection")
             return feature_cols
 
-        corr_matrix = self.df[feature_cols].corr(method=method).abs()
+        too_similar = (self.df[feature_cols].corr(method=method).abs() > threshold).to_numpy()
 
-        upper_triangle = corr_matrix.where(
-            np.triu(np.ones(corr_matrix.shape), k=1).astype(bool)
-        )
+        order = list(range(len(feature_cols)))
+        if self.target_column and self.target_column in self.df.columns:
+            strength = self._target_strength(feature_cols, method, task).to_numpy()
+            order.sort(key=lambda i: -strength[i])  # stable, so ties stay in column order
 
-        to_drop = [col for col in upper_triangle.columns if any(upper_triangle[col] > threshold)]
+        kept: List[int] = []
+        for i in order:
+            if not too_similar[i, kept].any():
+                kept.append(i)
 
-        selected = [col for col in feature_cols if col not in to_drop]
+        selected = [feature_cols[i] for i in sorted(kept)]
         self.selected_features = selected
 
         return selected
@@ -161,12 +310,28 @@ class FeatureSelector(FeatureEngineeringBase):
 
         return selected
 
+    def _labelled_rows(self, feature_cols: List[str]) -> Tuple[pd.DataFrame, pd.Series]:
+        """Return the features and target for the rows where the target is known."""
+        X = self.df[feature_cols]
+        y = self.df[self.target_column]
+
+        known = y.notna()
+        if not known.all():
+            logger.warning(f"Ignoring {int((~known).sum())} rows with a missing target for scoring")
+            # Without its missing values an object target may be plain bool or int
+            X, y = X[known], y[known].infer_objects()
+
+        return X, y
+
     def select_by_statistical_test(self, k: int = 10,
                                     task: str = 'classification',
                                     score_func: Optional[Union[str, Callable]] = None,
                                     exclude_columns: Optional[List[str]] = None) -> List[str]:
         """
         Select features using statistical tests.
+
+        For scoring only, rows with a missing target are ignored and missing
+        feature values are filled with the column median, with a warning.
 
         Args:
             k: Number of top features to select
@@ -186,6 +351,8 @@ class FeatureSelector(FeatureEngineeringBase):
             ValueError: If target_column is not set
             ColumnNotFoundError: If target_column is not found in the dataframe
             InvalidMethodError: If score_func is an unrecognized string
+            Exception: Errors from the scoring function are not caught, such as
+                a ValueError for infinite values or for negative values with chi2
         """
         if not self.target_column:
             raise ValueError("target_column must be specified for this method")
@@ -204,9 +371,6 @@ class FeatureSelector(FeatureEngineeringBase):
         if not feature_cols:
             logger.warning("No numeric features available for statistical test selection")
             return []
-
-        X = self.df[feature_cols]
-        y = self.df[self.target_column]
 
         if score_func is None:
             if task == 'classification':
@@ -229,32 +393,50 @@ class FeatureSelector(FeatureEngineeringBase):
         top_k = min(k, len(feature_cols))
         selector = SelectKBest(score_func=score_func, k=top_k)
 
-        try:
-            selector.fit(X, y)
-            selected_mask = selector.get_support()
-            selected = [col for col, selected in zip(feature_cols, selected_mask) if selected]
+        X, y = self._labelled_rows(feature_cols)
+        selector.fit(_impute_medians(X), y)
 
-            scores = dict(zip(feature_cols, selector.scores_))
-            self.feature_scores['statistical_test'] = scores
+        selected = [col for col, selected in zip(feature_cols, selector.get_support()) if selected]
+        self.feature_scores['statistical_test'] = dict(zip(feature_cols, selector.scores_))
+        self.selected_features = selected
 
-            self.selected_features = selected
-            return selected
-
-        except Exception as e:
-            logger.error(f"Error during feature selection: {e}")
-            return []
+        return selected
 
     def select_by_importance(self, k: int = 10,
                              task: str = 'classification',
                              n_estimators: int = 100,
                              random_state: Optional[int] = 42,
-                             exclude_columns: Optional[List[str]] = None) -> List[str]:
+                             exclude_columns: Optional[List[str]] = None,
+                             include_categorical: bool = False) -> List[str]:
         """
-        Select features using tree-based feature importance.
+        Select features using random forest feature importance.
+
+        For scoring only, rows with a missing target are ignored and missing
+        numeric values are filled with the column median, with a warning.
+
+        Args:
+            k: Number of top features to select
+            task: 'classification' or 'regression', which decides the model used
+            n_estimators: Number of trees in the forest
+            random_state: Seed for the forest
+            exclude_columns: Columns to exclude from consideration (target is
+                always excluded automatically)
+            include_categorical: If True, string, categorical and boolean columns
+                compete with the numeric ones. They are turned into integer codes
+                for scoring only, with missing values as a category of their own.
+                Columns with a single value are left out, and so, with a warning,
+                are dates and times, unhashable values, and columns that look like
+                identifiers (more than 20 distinct values, making up over half of
+                the non-missing values).
+
+        Returns:
+            List of selected feature names, most important first
 
         Raises:
             ValueError: If target_column is not set
             ColumnNotFoundError: If target_column is not found in the dataframe
+            Exception: Errors from the model are not caught, such as a ValueError
+                for infinite values or for text labels with task='regression'
         """
         if not self.target_column:
             raise ValueError("target_column must be specified for this method")
@@ -268,36 +450,36 @@ class FeatureSelector(FeatureEngineeringBase):
         if self.target_column and self.target_column not in exclude_columns:
             exclude_columns = exclude_columns + [self.target_column]
 
-        feature_cols = get_feature_columns(self.df, exclude_columns, numeric_only=True)
+        numeric_cols = get_feature_columns(self.df, exclude_columns, numeric_only=True)
+        candidates = numeric_cols
+        if include_categorical:
+            candidates = [col for col in self.df.columns if col not in exclude_columns]
+
+        X, y = self._labelled_rows(candidates)
+        encoded = _encode_categories(X[[col for col in candidates if col not in numeric_cols]])
+        feature_cols = [col for col in candidates if col in numeric_cols or col in encoded.columns]
 
         if not feature_cols:
-            logger.warning("No numeric features available for importance-based selection")
+            logger.warning("No usable features available for importance-based selection")
+            self.selected_features = []
+            self.feature_scores['importance'] = {}
             return []
 
-        X = self.df[feature_cols]
-        y = self.df[self.target_column]
+        X = pd.concat([_impute_medians(X[numeric_cols]), encoded], axis=1)[feature_cols]
 
         if task == 'classification':
             model = RandomForestClassifier(n_estimators=n_estimators, random_state=random_state, n_jobs=-1)
         else:
             model = RandomForestRegressor(n_estimators=n_estimators, random_state=random_state, n_jobs=-1)
 
-        try:
-            model.fit(X, y)
-            importances = dict(zip(feature_cols, model.feature_importances_))
-            sorted_features = sorted(importances.items(), key=lambda x: x[1], reverse=True)
+        model.fit(X, y)
+        importances = dict(zip(feature_cols, model.feature_importances_))
+        selected = sorted(importances, key=lambda col: importances[col], reverse=True)[:k]
 
-            top_k = min(k, len(sorted_features))
-            selected = [feat for feat, _ in sorted_features[:top_k]]
+        self.feature_scores['importance'] = importances
+        self.selected_features = selected
 
-            self.feature_scores['importance'] = importances
-            self.selected_features = selected
-
-            return selected
-
-        except Exception as e:
-            logger.error(f"Error during importance-based selection: {e}")
-            return []
+        return selected
 
     def select_by_missing_values(self, threshold: float = 0.5,
                                   exclude_columns: Optional[List[str]] = None) -> List[str]:
@@ -340,13 +522,23 @@ class FeatureSelector(FeatureEngineeringBase):
 
     def apply_selection(self, selected_features: Optional[List[str]] = None,
                         keep_target: bool = True) -> pd.DataFrame:
-        """Apply feature selection to dataframe."""
+        """
+        Return a copy of the dataframe with only the selected features.
+
+        Args:
+            selected_features: Columns to keep. An empty list keeps no features.
+                If None, the result of the last selection is used, and if that is
+                empty the whole dataframe is returned with a warning.
+            keep_target: If True, the target column is kept as well
+
+        Returns:
+            DataFrame with the selected columns; names not found are ignored
+        """
         if selected_features is None:
             selected_features = self.selected_features
-
-        if not selected_features:
-            logger.warning("No features selected. Returning original dataframe")
-            return self.df.copy()
+            if not selected_features:
+                logger.warning("No features selected. Returning original dataframe")
+                return self.df.copy()
 
         cols_to_keep = selected_features.copy()
 
@@ -367,31 +559,49 @@ def select_features_auto(df: pd.DataFrame,
                           target_column: str,
                           task: str = 'classification',
                           max_features: int = 20,
-                          variance_threshold: float = 0.01,
-                          correlation_threshold: float = 0.9) -> Tuple[pd.DataFrame, 'FeatureSelector']:
+                          variance_threshold: float = 0.0,
+                          correlation_threshold: float = 0.9,
+                          include_categorical: bool = True) -> Tuple[pd.DataFrame, 'FeatureSelector']:
     """
     Automatically select features using a 3-step pipeline: variance
     thresholding, correlation filtering, and importance-based selection.
 
+    The first two steps apply to numeric features only. Categorical and boolean
+    features join at the importance step.
+
     Args:
         df: Input pandas DataFrame
         target_column: Name of the target column (must exist in df)
-        task: 'classification' or 'regression', used for the importance
-            step's model choice
+        task: 'classification' or 'regression'. Decides how features are related
+            to the target in step 2 and which model is used in step 3
         max_features: Maximum number of features to keep after the final
-            importance-based selection step
-        variance_threshold: Minimum variance for a feature to survive step 1
+            importance-based selection step, numeric and categorical combined
+        variance_threshold: Numeric features with variance at or below this are
+            dropped in step 1. The default of 0 drops only constant features;
+            higher values make the result depend on the features' units
         correlation_threshold: Maximum pairwise correlation allowed between
-            two features before one is dropped in step 2
+            two numeric features. Above it, step 2 keeps the one more strongly
+            related to the target
+        include_categorical: If True, string, categorical and boolean columns
+            compete in step 3, except constant, datetime and identifier-like
+            ones (see FeatureSelector.select_by_importance). If False, they are
+            dropped
 
     Returns:
         A 2-tuple ``(result_df, selector)``:
             - ``result_df`` (pd.DataFrame): DataFrame containing only the
-              finally selected features plus the target column
+              finally selected features plus the target column. Values are as in
+              df, including rows with a missing target, which are only left out
+              of scoring
             - ``selector`` (FeatureSelector): The FeatureSelector instance
               used for the final (importance) step, so callers can inspect
               ``selector.selected_features`` / ``selector.feature_scores``
               after the pipeline runs
+
+    Raises:
+        ColumnNotFoundError: If target_column is not found in df
+        Exception: Errors from the variance step or the model are not caught,
+            such as a ValueError for infinite values
 
     Example:
         >>> selected_df, selector = select_features_auto(df, 'target', task='classification')
@@ -407,14 +617,21 @@ def select_features_auto(df: pd.DataFrame,
     logger.info("Step 2: Removing highly correlated features...")
     df_variance = selector.apply_selection(variance_features, keep_target=True)
     selector_corr = FeatureSelector(df_variance, target_column)
-    correlation_features = selector_corr.select_by_correlation(threshold=correlation_threshold)
+    correlation_features = selector_corr.select_by_correlation(
+        threshold=correlation_threshold, task=task
+    )
     logger.info(f"  - {len(correlation_features)} features after correlation filtering")
 
     logger.info("Step 3: Selecting top features by importance...")
-    df_corr = selector_corr.apply_selection(correlation_features, keep_target=True)
-    selector_final = FeatureSelector(df_corr, target_column)
-    k = min(max_features, len(correlation_features))
-    final_features = selector_final.select_by_importance(k=k, task=task)
+    candidates = correlation_features
+    if include_categorical:
+        dropped = set(get_numeric_columns(selector.df)) - set(correlation_features)
+        candidates = [col for col in selector.df.columns if col not in dropped and col != target_column]
+    df_candidates = selector.apply_selection(candidates, keep_target=True)
+    selector_final = FeatureSelector(df_candidates, target_column)
+    final_features = selector_final.select_by_importance(
+        k=max_features, task=task, include_categorical=include_categorical
+    )
     logger.info(f"  - {len(final_features)} final features selected")
 
     logger.info("Final selected features:")

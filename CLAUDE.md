@@ -9,12 +9,23 @@
 - **Repository**: https://github.com/bluelion1999/feature_engineering_tk
 - **Default Branch**: master
 - **Python Version**: 3.8+
-- **Current Version**: 2.4.3
-- **Last Major Enhancement**: 2026-01-20 (Pandas Compatibility Fix)
+- **Current Version**: 3.0.0
+- **Last Major Enhancement**: 2026-12-30 (Correctness release)
 
 ---
 
 ## Recent Major Changes
+
+### Version 3.0.0 Release (2026-12-30)
+**Focus**: Statistical and feature selection correctness. Full list in `CHANGELOG.md`; design in `docs/superpowers/specs/`.
+
+- **Group comparisons** (`check_assumptions=True`) go through `_compare_groups()` in `target_analyzer/statistical.py`: Welch's ANOVA for unequal variances, Kruskal-Wallis for non-normal data, otherwise ANOVA. Code that reads `test_type` must handle all three.
+- **Undefined p-values** stay NaN and are left out of multiple testing correction.
+- **Feature selection** raises on failure instead of returning `[]`. `select_features_auto()` can return unencoded categorical columns.
+- **Scaler keys**: `{method}_scaler`, then `{method}_scaler_2` and so on for different columns.
+- **Calibration tests** (`tests/test_calibration.py`): any new test or interval needs a simulation showing its false positive rate or coverage is nominal. Computing without error is not evidence that a statistic is right.
+
+---
 
 ### Version 2.4.3 Release (2026-01-20)
 **Status**: Completed

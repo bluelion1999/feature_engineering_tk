@@ -84,6 +84,33 @@ class TestFeatureEngineer:
         # Result scaled
         assert abs(result['numeric1'].mean()) < 1e-10
 
+    def test_scaling_different_columns_keeps_both_scalers(self, sample_df, tmp_path):
+        """A second call with the same method used to overwrite the first scaler."""
+        engineer = FeatureEngineer(sample_df)
+        engineer.scale_features(['numeric1'], inplace=True)
+        engineer.scale_features(['numeric2'], inplace=True)
+
+        path = tmp_path / 'transformers.joblib'
+        engineer.save_transformers(path)
+        loaded = FeatureEngineer(sample_df)
+        loaded.load_transformers(path)
+
+        assert set(loaded.scalers) == {'standard_scaler', 'standard_scaler_2'}
+        for key, col in [('standard_scaler', 'numeric1'), ('standard_scaler_2', 'numeric2')]:
+            assert list(loaded.scalers[key].feature_names_in_) == [col]
+            assert loaded.scalers[key].mean_[0] == pytest.approx(sample_df[col].mean())
+
+    def test_rescaling_same_columns_replaces_scaler(self, sample_df):
+        """Re-running a call must not accumulate stale scalers."""
+        engineer = FeatureEngineer(sample_df)
+        engineer.scale_features(['numeric1'])
+        engineer.scale_features(['numeric2'])
+        first = engineer.scalers['standard_scaler']
+        engineer.scale_features(['numeric1'])
+
+        assert set(engineer.scalers) == {'standard_scaler', 'standard_scaler_2'}
+        assert engineer.scalers['standard_scaler'] is not first
+
     def test_create_binning_inplace(self, sample_df):
         """Test binning with inplace=True (was broken)."""
         engineer = FeatureEngineer(sample_df)

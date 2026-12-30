@@ -5,7 +5,7 @@ making changes to this repository. It covers branch/commit style, the PR
 lifecycle (open → assess → close out), and versioning/release practices.
 
 For code-level conventions (docstrings, `inplace` pattern, exceptions,
-logging) see `CLAUDE.md` — that is the source of truth for *how code is
+logging) see `docs/development/conventions.md` — that is the source of truth for *how code is
 written*. This document is the source of truth for *how change moves through
 git and GitHub*.
 
@@ -74,7 +74,7 @@ checklist it — and anyone working manually — follows.
 ### 3.1 Before opening
 
 1. Branch from an up-to-date `master`.
-2. Implement the change following `CLAUDE.md` patterns (inplace pattern,
+2. Implement the change following `docs/development/conventions.md` (inplace pattern,
    custom exceptions, logging, type hints, docstrings).
 3. Write/update tests (`test-writer` agent, or by hand) — both `inplace=True`
    and `inplace=False` paths, edge cases, error cases.
@@ -116,13 +116,12 @@ EOF
 - **Scope**: is this one logical change, or should it split? (Mixing a
   version bump with a feature, or a refactor with a bug fix, should be
   flagged and split.)
-- **Test coverage**: does the diff match the 3–7-tests-per-feature standard
-  in `CLAUDE.md`? Are error paths and edge cases (empty DataFrame, missing
+- **Test coverage**: does the diff follow `docs/development/testing.md`? Are error paths and edge cases (empty DataFrame, missing
   columns, constant/zero-variance columns) covered?
 - **Breaking changes**: does this change a public method's signature,
   default, or return type? If yes, the PR must call it out explicitly and
   the eventual release must be a MAJOR bump (§5.1).
-- **Docs**: do README/CLAUDE.md examples still match the code? Is the
+- **Docs**: are the affected guides and `docs/api.md` updated? Is the
   CHANGELOG `[Unreleased]` entry accurate?
 
 Record the verdict as a normal PR review (`gh pr review --approve` /
@@ -148,7 +147,8 @@ A PR is not "done" at merge — done means:
 4. **Close the linked issue**, if any, with a one-line summary of the
    resolution.
 5. If the change affects agent-facing conventions (a new pattern, a new
-   threshold, a new exception type), **update `CLAUDE.md`** in the same PR
+   threshold, a new exception type), **update `docs/development/`** (or
+   `CLAUDE.md`, if every session needs to know) in the same PR
    or a prompt-fast follow-up — stale project memory is worse than no memory.
 
 ---

@@ -2,7 +2,7 @@
 
 > **Archived - Completed.** This plan shipped as `TargetAnalyzer` (Phases
 > 1-8) across v2.1.0-v2.4.0. It's kept here for historical implementation
-> detail; `CLAUDE.md`'s "Recent Major Changes" section is the live record
+> detail; `CHANGELOG.md` is the record
 > of what actually shipped and when.
 
 **Branch**: feature/enhanced-stats-reporting

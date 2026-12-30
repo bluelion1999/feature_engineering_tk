@@ -1,0 +1,57 @@
+# Feature selection
+
+```python
+import numpy as np
+import pandas as pd
+from feature_engineering_tk import FeatureSelector, select_features_auto
+
+rng = np.random.default_rng(0)
+n = 300
+y = rng.integers(0, 2, n)
+df = pd.DataFrame({
+    'rate': 0.05 * y + rng.normal(0, 0.02, n),
+    'noise': rng.normal(size=n),
+    'plan': np.where(rng.random(n) < 0.8, y, 1 - y).astype(str),
+    'target': y,
+})
+df['rate_copy'] = df['rate'] * 100
+```
+
+## Automatic selection
+
+```python
+selected_df, selector = select_features_auto(
+    df, target_column='target', task='classification', max_features=20)
+print(selector.selected_features)
+print(selector.get_feature_importance_df())
+```
+
+It works in three steps:
+
+1. Drop constant numeric columns.
+2. From each group of highly correlated numeric columns, keep the ones most related to the target.
+3. Rank what is left, categorical columns included, by random forest importance.
+
+**Categorical columns come back unencoded.** Encode them before fitting most models, or pass `include_categorical=False`. Dates, and text columns that look like identifiers, are skipped with a warning.
+
+Choose features on training data only. Selecting on the full dataset leaks information about the test set.
+
+## Individual methods
+
+Each returns a list of column names and stores it in `selected_features`.
+
+```python
+selector = FeatureSelector(df, target_column='target')
+
+selector.select_by_missing_values(threshold=0.3)
+selector.select_by_variance()
+selector.select_by_correlation(threshold=0.9, task='classification')
+selector.select_by_target_correlation(k=10, method='spearman')
+selector.select_by_statistical_test(k=10, task='classification', score_func='f_classif')
+selector.select_by_importance(k=10, task='classification', include_categorical=True)
+
+final = selector.apply_selection()  # last selection, plus the target
+```
+
+- **Variance depends on units.** A threshold above 0 can drop useful features measured on a small scale.
+- **Missing data:** rows without a target are ignored, and missing numeric values are filled with the median, for scoring only.

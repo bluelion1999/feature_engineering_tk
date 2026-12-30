@@ -1,0 +1,85 @@
+# Target analysis
+
+`TargetAnalyzer` relates features to a target column and picks methods to suit the task.
+
+```python
+import numpy as np
+import pandas as pd
+from feature_engineering_tk import TargetAnalyzer
+
+rng = np.random.default_rng(0)
+n = 400
+df = pd.DataFrame({
+    'age': rng.integers(18, 80, n),
+    'income': rng.lognormal(10, 0.6, n),
+    'segment': rng.choice(['a', 'b', 'c'], n),
+})
+df['churned'] = (df['age'] + rng.normal(0, 15, n) > 50).astype(int)
+df['spend'] = 0.1 * df['income'] + rng.normal(0, 500, n)
+```
+
+## Choosing the task
+
+With `task='auto'`, the default, a target is classification if it is non-numeric or has at most 20 distinct values. Any other numeric target is regression. If you have more than 20 integer class labels, pass `task='classification'`.
+
+```python
+classifier = TargetAnalyzer(df.drop(columns='spend'), target_column='churned')
+regressor = TargetAnalyzer(df.drop(columns='churned'), target_column='spend', task='regression')
+print(classifier.task, regressor.get_task_info()['task'])
+```
+
+## Classification
+
+```python
+classifier.analyze_class_distribution()
+classifier.get_class_imbalance_info()
+classifier.analyze_feature_target_relationship()
+classifier.analyze_class_wise_statistics()  # {feature: DataFrame}
+
+classifier.plot_class_distribution(show=False)
+classifier.plot_feature_by_class('age', plot_type='box', show=False)
+```
+
+## Regression
+
+```python
+regressor.analyze_target_distribution()
+regressor.analyze_feature_correlations(method='spearman')
+regressor.plot_feature_vs_target(max_features=6, show=False)
+
+# Residual analysis needs your model's predictions, with the same index as df
+predictions = 0.1 * df['income']
+regressor.analyze_residuals(predictions)
+regressor.plot_residuals(predictions, show=False)
+```
+
+See [Statistics](statistics.md) for assumption checks, effect sizes and corrections.
+
+## Both tasks
+
+```python
+# Numeric and categorical features, strongest first
+classifier.analyze_mutual_information()
+
+classifier.analyze_data_quality()  # missing values, constants, possible leakage
+classifier.calculate_vif()
+
+for item in classifier.suggest_feature_engineering():
+    print(item['priority'], item['feature'], item['suggestion'])
+
+for item in classifier.recommend_models():
+    print(item['priority'], item['model'], item['reason'])
+
+classifier.generate_recommendations()
+```
+
+For regression targets, mutual information is reported with `relative_mi`, which only ranks the features against each other. A value of 1.0 means "best of these", not "strong".
+
+## Reports
+
+```python
+report = classifier.generate_full_report()  # dictionary
+classifier.export_report('analysis.html', format='html')
+classifier.export_report('analysis.md', format='markdown')
+classifier.export_report('analysis.json', format='json')
+```

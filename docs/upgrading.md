@@ -1,0 +1,27 @@
+# Upgrading
+
+## From 2.x to 3.x
+
+| If you... | Then... |
+|---|---|
+| Fit a model directly on `select_features_auto()` output | Encode the categorical columns first, or pass `include_categorical=False` |
+| Have more than 20 integer class labels | Pass `task='classification'` to `TargetAnalyzer` |
+| Check `test_type` for exact names | Also handle `"Welch's ANOVA"` |
+| Read `normalized_mi` for regression targets | Read `relative_mi` instead |
+| Catch `ValueError` for a missing target column | Catch `ColumnNotFoundError` |
+| Check for an empty list when a selection method fails | Catch the exception instead |
+| Pass `[]` to `apply_selection()` to get all columns back | Pass nothing, before any selection |
+| Saved one-hot encoders before 3.0.1 | Fit and save them again, so that they match the encoded columns |
+
+VIF values change, because they are now computed with an intercept. Earlier values were wrong for most data.
+
+## From 1.x to 2.x
+
+Methods that change data now default to `inplace=False`, as in pandas. Either keep the returned DataFrame or pass `inplace=True`:
+
+```python
+df = preprocessor.handle_missing_values(strategy='mean')
+preprocessor.handle_missing_values(strategy='mean', inplace=True)
+```
+
+Since 2.2, methods called with `inplace=True` return the object itself, so calls can be chained. Use `get_dataframe()` to get the data.

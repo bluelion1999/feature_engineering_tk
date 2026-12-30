@@ -1,4 +1,4 @@
-# Feature Engineering Toolkit v2.4.3
+# Feature Engineering Toolkit v3.0.0
 
 [![PyPI version](https://badge.fury.io/py/feature-engineering-tk.svg)](https://badge.fury.io/py/feature-engineering-tk)
 [![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)

@@ -15,6 +15,7 @@ from statsmodels.tools.tools import add_constant
 from .base import FeatureEngineeringBase
 from .utils import (
     validate_columns,
+    validate_numeric_columns,
     get_numeric_columns,
     get_feature_columns,
     get_string_columns
@@ -275,7 +276,8 @@ class DataAnalyzer(FeatureEngineeringBase):
 
         Returns:
             DataFrame with columns: feature, VIF (sorted by VIF descending)
-            Returns empty DataFrame if insufficient columns or calculation fails.
+            Empty if fewer than 2 columns can be used. Constant columns and
+            columns with infinite values are left out, with a warning.
 
         Note:
             - VIF > 10: High multicollinearity (consider removing feature)
@@ -285,45 +287,44 @@ class DataAnalyzer(FeatureEngineeringBase):
         if columns is None:
             columns = get_numeric_columns(self.df)
         else:
-            columns = validate_columns(self.df, columns)
+            columns = validate_numeric_columns(self.df, columns)
 
         if len(columns) < 2:
             logger.warning("Need at least 2 numeric columns for VIF calculation")
             return pd.DataFrame()
 
-        # Prepare data
-        df_vif = self.df[columns].fillna(self.df[columns].mean())
+        # Nullable integer columns cannot hold a fractional mean
+        df_vif = self.df[columns].astype(float)
+        df_vif = df_vif.fillna(df_vif.mean())
 
-        # Remove constant columns
-        df_vif = df_vif.loc[:, df_vif.std() > 0]
+        usable = [col for col in columns if np.isfinite(df_vif[col]).all() and df_vif[col].std() > 0]
+        if len(usable) < len(columns):
+            logger.warning("VIF is undefined for columns that are constant, empty or contain infinite values. "
+                           f"Leaving out: {[col for col in columns if col not in usable]}")
+        df_vif = df_vif[usable]
 
         if df_vif.shape[1] < 2:
             logger.warning("Insufficient non-constant features for VIF calculation")
             return pd.DataFrame()
 
-        try:
-            # variance_inflation_factor assumes the design matrix includes an
-            # intercept/constant column - VIF is defined relative to a regression
-            # that includes one. Without it, values are computed as if the
-            # regression passes through the origin, which is badly wrong for any
-            # data that isn't already mean-zero. Add the constant, then skip its
-            # own VIF (index 0) since it isn't a meaningful per-feature value.
-            df_vif_const = add_constant(df_vif, has_constant='add')
+        # variance_inflation_factor assumes the design matrix includes an
+        # intercept/constant column - VIF is defined relative to a regression
+        # that includes one. Without it, values are computed as if the
+        # regression passes through the origin, which is badly wrong for any
+        # data that isn't already mean-zero. Add the constant, then skip its
+        # own VIF (index 0) since it isn't a meaningful per-feature value.
+        df_vif_const = add_constant(df_vif, has_constant='add')
 
-            vif_data = []
-            for i, col in enumerate(df_vif.columns):
-                vif = variance_inflation_factor(df_vif_const.values, i + 1)
-                vif_data.append({'feature': col, 'VIF': vif})
+        vif_data = []
+        for i, col in enumerate(df_vif.columns):
+            vif = variance_inflation_factor(df_vif_const.values, i + 1)
+            vif_data.append({'feature': col, 'VIF': vif})
 
-            vif_df = pd.DataFrame(vif_data)
-            vif_df = vif_df.sort_values('VIF', ascending=False)
+        vif_df = pd.DataFrame(vif_data)
+        vif_df = vif_df.sort_values('VIF', ascending=False)
 
-            logger.info(f"Calculated VIF for {len(vif_df)} features")
-            return vif_df
-
-        except Exception as e:
-            logger.warning(f"Could not calculate VIF: {e}")
-            return pd.DataFrame()
+        logger.info(f"Calculated VIF for {len(vif_df)} features")
+        return vif_df
 
     def detect_misclassified_categorical(self, max_unique: int = 10,
                                          min_unique_ratio: float = 0.05) -> pd.DataFrame:

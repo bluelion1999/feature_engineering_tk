@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`create_polynomial_features()` returned wrong numbers for integer columns** when a result didn't fit the column's type. In an `int32` column, 60,000 squared became -694,967,296. Results are now 64-bit integers, or floats if they are too large for that. `FeaturePipeline` had the same problem.
+- **`create_log_transform()` overflowed in small integer columns** when it shifted values to be positive, giving missing or infinite results.
+- **`encode_categorical_ordinal()` encoded missing values as -1**, below the lowest category. They now stay missing, as in `FeaturePipeline`. Values that are not in `categories` are still -1, now with a warning.
+- **Stored one-hot encoders returned all zeros for numbers written differently**, such as 1.0 after training on 1. Pandas makes that change itself when a value is missing. Numbers are now matched by value, and the encoder accepts the original column without converting it to text. Encoders saved by earlier versions keep the old behaviour, so refit and save them again.
+- **`calculate_vif()` crashed on nullable integer columns with missing values.** It also left out constant and infinite columns without saying so, and returned an empty result if the calculation failed. It now names the columns it leaves out and raises errors.
+- **`create_binning()` ignored `strategy='quantile'`** when `bins` was a NumPy integer.
+
+### Changed
+
+- **`create_binning()` warns about values outside the given edges**, which become missing. The lowest edge is not part of any bin.
+
 ## [3.1.1] - 2026-12-30
 
 ### Fixed

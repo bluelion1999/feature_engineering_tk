@@ -1,7 +1,5 @@
 """Tests for FeaturePipeline: values are learned in fit and only applied in transform."""
 
-import logging
-
 import joblib
 import numpy as np
 import pandas as pd
@@ -133,7 +131,8 @@ class TestContract:
         pd.testing.assert_frame_equal(actual, expected)
 
     def test_steps_run_in_order(self, df):
-        out = FeaturePipeline([('impute', ['age']), ('log', ['income']), ('scale', ['age', 'income_log'])]).fit_transform(df)
+        steps = [('impute', ['age']), ('log', ['income']), ('scale', ['age', 'income_log'])]
+        out = FeaturePipeline(steps).fit_transform(df)
         assert np.allclose(out[['age', 'income_log']].mean(), 0)
         assert np.allclose(out[['age', 'income_log']].std(ddof=0), 1)
 
@@ -378,3 +377,62 @@ class TestErrors:
         pipe = FeaturePipeline([('datetime', ['joined'])]).fit(df)
         with pytest.raises(ValidationError, match='joined'):
             pipe.transform(df.assign(joined='not a date'))
+
+
+class TestReviewFindings:
+    """Inputs that used to give wrong output or an unclear error."""
+
+    @pytest.mark.parametrize('step', [
+        ('impute', ['x'], {'strategy': 'mean'}), ('scale', ['x']), ('log', ['x']), ('sqrt', ['x']), ('bin', ['x']),
+        ('cap_outliers', ['x'], {'method': 'zscore'}), ('aggregate', ['x'], {'group_by': 'g'})])
+    @pytest.mark.parametrize('infinity', [np.inf, -np.inf])
+    def test_infinite_training_values_raise(self, step, infinity):
+        """One infinite value would otherwise spoil what is learned for every row."""
+        X = pd.DataFrame({'x': [1.0, 2.0, 3.0, infinity], 'g': list('aabb')})
+        with pytest.raises(ValidationError, match="'x'.*infinite"):
+            FeaturePipeline([step]).fit(X)
+
+    def test_iqr_can_cap_infinite_values(self):
+        X = pd.DataFrame({'x': list(range(20)) + [np.inf]}, dtype=float)
+        assert np.isfinite(FeaturePipeline([('cap_outliers', ['x']), ('scale', ['x'])]).fit_transform(X)['x']).all()
+
+    def test_infinite_new_value_names_the_column(self, df):
+        pipe = FeaturePipeline([('scale', ['age', 'income'])]).fit(df)
+        with pytest.raises(ValidationError, match="'income'.*infinite"):
+            pipe.transform(df.assign(income=np.inf))
+
+    def test_flag_function_on_a_row_of_none(self, df):
+        pipe = FeaturePipeline([('flag', ['age'], {'condition': is_adult})]).fit(df[['age']])
+        assert pipe.transform(pd.DataFrame({'age': [None]}))['age_flag'].tolist() == [0]
+
+    def test_imputing_text_into_new_numbers_names_the_column(self):
+        pipe = FeaturePipeline([('impute', ['c'], {'strategy': 'mode'})]).fit(pd.DataFrame({'c': ['a', 'a', 'b']}))
+        with pytest.raises(DataTypeError, match="'c'"):
+            pipe.transform(pd.DataFrame({'c': [1.0, np.nan]}))
+
+    @pytest.mark.parametrize('replacement', [[], ['age', 'income']])
+    def test_changing_the_step_lists_after_fit_has_no_effect(self, df, replacement):
+        columns, options = ['age'], {'suffix': '_missing'}
+        pipe = FeaturePipeline([('indicate_missing', columns, options), ('scale', columns)]).fit(df)
+        expected = pipe.transform(df)
+        columns[:] = replacement
+        options['suffix'] = '_other'
+        pd.testing.assert_frame_equal(pipe.transform(df), expected)
+
+    @pytest.mark.parametrize('step, match', [
+        (('flag', ['visits'], {'condition': [1, 2]}), 'function'),
+        (('ordinal', ['plan'], {'categories': {'plan': ['basic', 'plus', 'plus', 'pro']}}), 'more than once'),
+        (('ordinal', ['plan'], {'categories': {'plan': 'basic'}}), 'list'),
+        (('impute', ['age'], {'strategy': 'fill_value', 'fill_value': np.nan}), 'fill_value'),
+        (('bin', ['age'], {'bins': True}), 'bins'),
+        (('bin', ['age'], {'bins': ['low', 'high']}), 'bins'),
+        (('datetime', ['joined'], {'features': 'month'}), 'list'),
+        ((['scale'], ['age']), 'Unknown step'),
+    ])
+    def test_misleading_options_raise(self, df, step, match):
+        with pytest.raises(ValidationError, match=match):
+            FeaturePipeline([step]).fit(df)
+
+    def test_complex_numbers_raise(self):
+        with pytest.raises(DataTypeError):
+            FeaturePipeline([('scale', ['x'])]).fit(pd.DataFrame({'x': [1j, 2 + 0j]}))

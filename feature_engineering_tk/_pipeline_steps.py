@@ -5,6 +5,7 @@ Each step learns what it needs in fit() and only reads it in apply(). A step nev
 changes the DataFrame it is given; it returns the changes to make.
 """
 
+import copy
 import inspect
 import logging
 from collections import Counter
@@ -47,7 +48,7 @@ def _floats(X: pd.DataFrame, column: str) -> pd.Series:
         return pd.Series(np.nan, index=X.index, dtype=float)
     if pd.api.types.is_object_dtype(values):
         values = pd.Series([np.nan if pd.isna(value) else value for value in values], index=X.index)
-    if not pd.api.types.is_numeric_dtype(values):
+    if not pd.api.types.is_numeric_dtype(values) or pd.api.types.is_complex_dtype(values):
         raise DataTypeError(column, 'numeric', str(X[column].dtype))
     if pd.api.types.is_extension_array_dtype(values):
         return pd.Series(values.to_numpy(dtype=float, na_value=np.nan), index=X.index)
@@ -55,9 +56,17 @@ def _floats(X: pd.DataFrame, column: str) -> pd.Series:
 
 
 def _known_floats(X: pd.DataFrame, column: str) -> pd.Series:
-    """Return a numeric column as floats, requiring at least one value to learn from."""
+    """Return a numeric column as floats, requiring values that can be learned from."""
     _require_values(X, column)
-    return _floats(X, column)
+    values = _floats(X, column)
+    _require_finite(values, column)
+    return values
+
+
+def _require_finite(values: pd.Series, column: str) -> None:
+    if np.isinf(values).any():
+        raise ValidationError(f"Column '{column}' contains infinite values. Replace them, or limit them "
+                              "with an earlier 'cap_outliers' step that uses method='iqr'.")
 
 
 def _require_values(X: pd.DataFrame, column: str) -> None:
@@ -99,6 +108,11 @@ def _check_choice(value: Any, choices: List[str], error=InvalidMethodError) -> N
 def _check_positive(name: str, value: Any) -> None:
     if not isinstance(value, Number) or not value > 0:
         raise ValidationError(f"{name} must be a positive number, got {value!r}")
+
+
+def _check_list(name: str, value: Any) -> None:
+    if not isinstance(value, list):
+        raise ValidationError(f"{name} must be a list, got {type(value).__name__}")
 
 
 def _check_keys(option: str, mapping: Optional[Dict[str, Any]], columns: List[str]) -> Dict[str, Any]:
@@ -144,7 +158,7 @@ class Impute(Step):
     def __init__(self, columns: List[str], strategy: str = 'median', fill_value: Any = None):
         super().__init__(columns)
         _check_choice(strategy, self.STRATEGIES, InvalidStrategyError)
-        if strategy == 'fill_value' and fill_value is None:
+        if strategy == 'fill_value' and pd.isna(fill_value):
             raise ValidationError("strategy='fill_value' needs a fill_value")
         self.strategy, self.fill_value = strategy, fill_value
 
@@ -182,6 +196,8 @@ class Impute(Step):
         missing = values.isna()
         if not missing.any():
             return values
+        if pd.api.types.is_numeric_dtype(values) and not isinstance(value, (Number, np.bool_)):
+            raise DataTypeError(values.name, 'the same type as in training', str(values.dtype))
         if isinstance(values.dtype, pd.CategoricalDtype) and value not in values.cat.categories:
             values = values.cat.add_categories([value])
         values = values.copy()
@@ -209,11 +225,15 @@ class CapOutliers(Step):
     def fit(self, X):
         self.limits = {}
         for column in self.columns:
-            values = _known_floats(X, column)
             if self.method == 'iqr':
+                _require_values(X, column)
+                values = _floats(X, column)  # quartiles can cope with a few infinite values
                 low, high = values.quantile(0.25), values.quantile(0.75)
                 spread, reach = high - low, self.multiplier
+                if not np.isfinite([low, high]).all():
+                    _require_finite(values, column)
             else:
+                values = _known_floats(X, column)
                 low = high = values.mean()
                 spread, reach = values.std(), self.threshold
             if spread > 0:
@@ -259,6 +279,10 @@ class Ordinal(Step):
     def __init__(self, columns: List[str], categories: Optional[Dict[str, List[Any]]] = None):
         super().__init__(columns)
         self.given = _check_keys('categories', categories, columns)
+        for column, values in self.given.items():
+            _check_list(f"categories for '{column}'", values)
+            if len(set(values)) != len(values):
+                raise ValidationError(f"categories for '{column}' lists a value more than once: {values}")
 
     def fit(self, X):
         self.categories = {}
@@ -291,7 +315,10 @@ class Scale(Step):
         self.scaler = self.SCALERS[self.method]().fit(values)
 
     def apply(self, X):
-        values = np.column_stack([_floats(X, column) for column in self.columns])
+        columns = {column: _floats(X, column) for column in self.columns}
+        for column, numbers in columns.items():
+            _require_finite(numbers, column)
+        values = np.column_stack(list(columns.values()))
         if len(X):  # scalers reject zero rows
             values = self.scaler.transform(values)
         return Changes(replaced={column: values[:, i] for i, column in enumerate(self.columns)})
@@ -339,11 +366,11 @@ class Bin(Step):
                  labels: Optional[List[str]] = None):
         super().__init__(columns)
         _check_choice(strategy, ['quantile', 'uniform'], InvalidStrategyError)
-        self.counted = isinstance(bins, (int, np.integer))
+        self.counted = isinstance(bins, (int, np.integer)) and not isinstance(bins, bool)
         if self.counted:
             _check_positive('bins', bins)
-        elif not pd.api.types.is_list_like(bins):
-            raise ValidationError(f"bins must be a whole number or a list of edges, got {bins!r}")
+        elif not pd.api.types.is_list_like(bins) or not all(isinstance(edge, Number) for edge in bins):
+            raise ValidationError(f"bins must be a whole number or a list of numbers, got {bins!r}")
         elif len(bins) < 2 or not (np.diff(np.asarray(bins, dtype=float)) > 0).all():
             raise ValidationError(f"bins must be at least two increasing edges, got {bins}")
         if labels is not None and len(set(labels)) != len(labels):
@@ -475,6 +502,8 @@ class Aggregate(Step):
 class Datetime(Step):
     def __init__(self, columns: List[str], features: Optional[List[str]] = None, format: Optional[str] = None):
         super().__init__(columns)
+        if features is not None:
+            _check_list('features', features)
         for feature in features or []:
             _check_choice(feature, DATETIME_FEATURES)
         self.features, self.format = features, format
@@ -509,6 +538,9 @@ class Flag(Step):
         super().__init__(columns)
         if condition is _REQUIRED:
             raise ValidationError("'flag' needs a condition: a value to match, or a function")
+        if pd.api.types.is_list_like(condition):
+            raise ValidationError("condition must be one value or a function. To match several values, "
+                                  "use a function that checks for them.")
         if flag_name is not None and len(columns) > 1:
             raise ValidationError("flag_name can only be used with one column")
         self.condition, self.flag_name = condition, flag_name
@@ -517,7 +549,10 @@ class Flag(Step):
         new = {}
         for column in self.columns:
             if callable(self.condition):
-                matches = X[column].apply(self.condition)
+                values = X[column]
+                if values.isna().all():  # None would fail comparisons that NaN allows
+                    values = pd.Series(np.nan, index=X.index)
+                matches = values.apply(self.condition)
             else:
                 matches = (X[column] == self.condition) & X[column].notna()
             new[self.flag_name or f"{column}_flag"] = matches.astype(int)
@@ -554,7 +589,7 @@ def build_step(spec: Any) -> Step:
         raise ValidationError(f"Each step must be (name, columns) or (name, columns, options), got {spec!r}")
     name, columns = spec[0], spec[1]
     options = spec[2] if len(spec) == 3 else {}
-    if name not in STEPS:
+    if not isinstance(name, str) or name not in STEPS:
         raise ValidationError(f"Unknown step '{name}'. Valid steps: {list(STEPS)}")
     if not isinstance(options, dict):
         raise ValidationError(f"Options for step '{name}' must be a dictionary, got {type(options).__name__}")
@@ -562,4 +597,5 @@ def build_step(spec: Any) -> Step:
     unknown = [option for option in options if option not in valid]
     if unknown:
         raise ValidationError(f"Unknown options {unknown} for step '{name}'. Valid options: {valid}")
-    return STEPS[name](columns, **options)
+    # Copied, so that changing the caller's lists later can't change a fitted step
+    return STEPS[name](copy.deepcopy(columns), **copy.deepcopy(options))

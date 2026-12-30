@@ -11,12 +11,15 @@
 | `preprocessing.py` | `DataPreprocessor`, with its operation history |
 | `feature_engineering.py` | `FeatureEngineer`, with fitted `encoders` and `scalers` |
 | `feature_selection.py` | `FeatureSelector`, `select_features_auto()` |
+| `pipeline.py` | `FeaturePipeline`: input checks and running the steps |
+| `_pipeline_steps.py` | One class per pipeline step, listed in `STEPS` |
 
 `target_analyzer/` contains `core.py` (setup, task detection, distributions), `statistical.py` (tests, correlations, mutual information), `quality.py` (data quality, VIF, recommendations), `suggestions.py` (features and models), `visualization.py` and `reporting.py`.
 
 ## Where logic belongs
 
-- The five main classes inherit from `FeatureEngineeringBase`. Don't write another `__init__` check or `get_dataframe()`.
+- `FeaturePipeline` is a scikit-learn estimator, so `__init__` only stores `steps`. A new step needs a class, an entry in `STEPS`, a row in the [guide](../guides/pipelines.md) and a line in `ALL_STEPS` in the tests, which checks it against the whole contract.
+- The other five main classes inherit from `FeatureEngineeringBase`. Don't write another `__init__` check or `get_dataframe()`.
 - Column checks go through `utils.py`, so that every class treats dtypes the same way.
 - Outlier detection and VIF live in `DataAnalyzer`. `DataPreprocessor` and `TargetAnalyzer` delegate to it.
 - Group comparisons go through `_compare_groups()` in `target_analyzer/statistical.py`, which chooses the test. [Statistics](../guides/statistics.md) describes the rules.

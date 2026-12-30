@@ -62,6 +62,8 @@ A ratio with a zero denominator is extremely large, because a tiny `epsilon` is 
 
 ## Saving fitted encoders and scalers
 
+To apply the same steps to new data, use [`FeaturePipeline`](pipelines.md), which handles all of this for you.
+
 Every encoding or scaling call stores what it fitted, even with `inplace=False`. Start from a fresh `FeatureEngineer` so that you save only what you need.
 
 ```python

@@ -19,6 +19,7 @@ pip install feature-engineering-tk
 | `DataPreprocessor` | Clean data with chainable steps and keep a record of each one |
 | `FeatureEngineer` | Encode, scale and create features, and save fitted encoders and scalers |
 | `FeatureSelector` | Choose features by correlation, statistical test or importance |
+| `FeaturePipeline` | Learn steps from training data and apply them to new data, in scikit-learn pipelines too |
 
 ## Quick start
 
@@ -65,9 +66,11 @@ print(selector.selected_features)
 
 Methods that change data return a new DataFrame by default. Pass `inplace=True` to change the object and chain calls, as above.
 
+These classes learn from the data you give them. For a test set or new data, use [`FeaturePipeline`](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/pipelines.md) to apply the values learned in training.
+
 ## Learn more
 
-- **Guides:** [data analysis](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/data-analysis.md), [target analysis](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/target-analysis.md), [statistics](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/statistics.md), [preprocessing](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/preprocessing.md), [feature engineering](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/feature-engineering.md), [feature selection](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/feature-selection.md)
+- **Guides:** [data analysis](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/data-analysis.md), [target analysis](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/target-analysis.md), [statistics](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/statistics.md), [preprocessing](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/preprocessing.md), [feature engineering](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/feature-engineering.md), [feature selection](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/feature-selection.md), [pipelines for new data](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/pipelines.md)
 - **Notebooks:** a [15-minute quickstart](https://github.com/bluelion1999/feature_engineering_tk/blob/master/examples/quickstart.ipynb) and an [in-depth tutorial](https://github.com/bluelion1999/feature_engineering_tk/blob/master/examples/tutorial_indepth.ipynb), both with built-in data
 - **Reference:** [every method](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/api.md)
 - **Releases:** [changelog](https://github.com/bluelion1999/feature_engineering_tk/blob/master/CHANGELOG.md) and [upgrading from 2.x](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/upgrading.md#from-2x-to-3x)

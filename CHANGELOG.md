@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`FeaturePipeline`** learns imputation, outlier limits, encodings, scaling, log offsets, bins and group statistics from training data, then applies the same values to new data. It works inside scikit-learn's `Pipeline`, `cross_val_score()` and `GridSearchCV`, so each fold learns only from its own training rows. See the [guide](docs/guides/pipelines.md).
+
 ### Documentation
 
 - **Split the documentation into focused pages** under `docs/`: a guide per task, a generated API reference, upgrade notes and developer pages. `README.md` is now a short introduction and `CLAUDE.md` holds only rules and links.

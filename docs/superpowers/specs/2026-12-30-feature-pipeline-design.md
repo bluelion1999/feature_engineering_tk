@@ -1,6 +1,6 @@
 # 3.1.0 `FeaturePipeline`: design
 
-**Status:** approach picked by the maintainer 2026-12-30; this document awaits approval.
+**Status:** approach picked by the maintainer 2026-12-30; design approved the same day.
 
 **Why:** `FeatureEngineer` and `DataPreprocessor` learn from whatever data each call is given, so new
 data is scaled, binned and encoded differently from training data. Cross-validating after
@@ -72,7 +72,7 @@ Option names and new column names match the existing methods, except where noted
 | `polynomial` | `degree` (2); `interaction_only` (False) | Nothing |
 | `ratio` | columns are `[numerator, denominator]`; `name`; `epsilon` (1e-8) | Nothing |
 | `aggregate` | columns are the values to summarize; `group_by`; `agg_funcs` (mean, std) | Statistic per group |
-| `datetime` | `features` | Nothing |
+| `datetime` | `features`; `format` of text dates | Nothing |
 | `flag` | `condition` (required); `flag_name` | Nothing |
 | `drop` | none | Nothing |
 

@@ -33,7 +33,7 @@
 
 ## Tasks
 
-- [ ] 1. Tests for the spec's proof section, new-data table and errors; see them fail. Then the code.
-- [ ] 2. Guide, API reference, architecture page, changelog.
-- [ ] 3. Replace the hand-written pipeline in the in-depth notebook, and run it on a copy.
-- [ ] 4. Full suite on current versions, and on Python 3.8 with minimum versions.
+- [x] 1. Tests for the spec's proof section, new-data table and errors; see them fail. Then the code.
+- [x] 2. Guide, API reference, architecture page, changelog.
+- [x] 3. Replace the hand-written pipeline in the in-depth notebook, and run it on a copy.
+- [x] 4. Full suite on current versions, and on Python 3.8 with minimum versions.

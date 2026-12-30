@@ -10,6 +10,7 @@
 | [Preprocessing](guides/preprocessing.md) | Clean data with `DataPreprocessor` and keep a record of each step |
 | [Feature engineering](guides/feature-engineering.md) | Encode, scale and create features with `FeatureEngineer` |
 | [Feature selection](guides/feature-selection.md) | Choose features with `FeatureSelector` |
+| [Pipelines for new data](guides/pipelines.md) | Apply the same steps to test and new data with `FeaturePipeline` |
 
 - [API reference](api.md): every public method and its parameters
 - [Upgrading](upgrading.md): what to change between major versions

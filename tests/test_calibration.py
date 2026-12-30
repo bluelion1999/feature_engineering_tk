@@ -1,0 +1,89 @@
+"""
+Monte Carlo calibration tests.
+
+Unit tests check that a statistic is computed; these check that it is *right*:
+tests reject at their nominal rate under the null, intervals cover the truth at
+their nominal rate, and FDR correction controls false discoveries. Seeds are
+fixed, so results are deterministic; the tolerances cover Monte Carlo error.
+"""
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy import stats
+
+from feature_engineering_tk import TargetAnalyzer, statistical_utils
+
+
+def _null_rejection_rate(draw_groups, n_features=600, seed=0):
+    """Share of truly null features rejected at alpha=0.05 (each column is one simulation)."""
+    rng = np.random.default_rng(seed)
+    columns, labels = {}, None
+    for i in range(n_features):
+        groups = draw_groups(rng)
+        columns[f'x{i}'] = np.concatenate(groups)
+        labels = np.repeat(np.arange(len(groups)), [len(g) for g in groups])
+    df = pd.DataFrame(columns)
+    df['target'] = labels
+    result = TargetAnalyzer(df, 'target', task='classification').analyze_feature_target_relationship(
+        check_assumptions=True)
+    assert len(result) == n_features
+    return (result['pvalue'] < 0.05).mean()
+
+
+@pytest.mark.parametrize('draw_groups', [
+    pytest.param(lambda r: [r.normal(0, 1, 50) for _ in range(3)], id='equal-variances'),
+    pytest.param(lambda r: [r.normal(0, 1, 150), r.normal(0, 4, 35)], id='small-group-high-variance'),
+    pytest.param(lambda r: [r.normal(0, 4, 150), r.normal(0, 1, 35)], id='large-group-high-variance'),
+    pytest.param(lambda r: [r.exponential(1, 60), r.exponential(1, 40)], id='skewed'),
+])
+def test_false_positive_rate_is_nominal(draw_groups):
+    assert 0.02 <= _null_rejection_rate(draw_groups) <= 0.08
+
+
+def _coverage(interval, truth, n_sims=2000, seed=0):
+    rng = np.random.default_rng(seed)
+    hits = 0
+    for _ in range(n_sims):
+        ci = interval(rng)
+        hits += ci['ci_lower'] <= truth <= ci['ci_upper']
+    return hits / n_sims
+
+
+def test_mean_ci_coverage():
+    coverage = _coverage(lambda r: statistical_utils.calculate_mean_ci(r.normal(3, 2, 20)), truth=3)
+    assert 0.93 <= coverage <= 0.97
+
+
+@pytest.mark.parametrize('rho', [0.0, 0.5, 0.9])
+@pytest.mark.parametrize('method', ['pearson', 'spearman'])
+def test_correlation_ci_coverage(method, rho):
+    corr = {'pearson': stats.pearsonr, 'spearman': stats.spearmanr}[method]
+    # Population Spearman correlation of a bivariate normal with Pearson rho
+    truth = rho if method == 'pearson' else 6 / np.pi * np.arcsin(rho / 2)
+
+    def interval(rng):
+        x, y = rng.multivariate_normal([0, 0], [[1, rho], [rho, 1]], 60).T
+        return statistical_utils.calculate_correlation_ci(corr(x, y)[0], 60, method=method)
+
+    assert 0.93 <= _coverage(interval, truth) <= 0.97
+
+
+def test_fdr_correction_controls_false_discoveries():
+    """20 real and 80 null features, plus a constant one that must not disturb the correction."""
+    rng = np.random.default_rng(0)
+    false_discovery_proportions, power = [], []
+    for _ in range(40):
+        y = np.repeat([0, 1], 100)
+        X = rng.normal(size=(200, 100))
+        X[:, :20] += 0.8 * y[:, None]
+        df = pd.DataFrame(X, columns=[f'x{i}' for i in range(100)]).assign(constant=1.0, target=y)
+        result = TargetAnalyzer(df, 'target', task='classification').analyze_feature_target_relationship(
+            correct_multiple_tests=True).set_index('feature')
+        assert result['pvalue_corrected'].drop('constant').notna().all()
+        found = result.index[result['significant_corrected']]
+        real = {f'x{i}' for i in range(20)}
+        false_discovery_proportions.append(len(set(found) - real) / max(len(found), 1))
+        power.append(len(set(found) & real) / 20)
+    assert np.mean(false_discovery_proportions) <= 0.07
+    assert np.mean(power) >= 0.9

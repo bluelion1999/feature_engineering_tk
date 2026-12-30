@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-30
+
+### Fixed
+
+- **The encoder stored by `encode_categorical_onehot()` did not match the returned columns** with `drop_first=True`, `dummy_na=True`, missing values, integer categories, or an ordered categorical column. Applying it to new data gave extra or reordered columns. It now produces the same columns in the same order. Encoders saved by earlier versions keep the old behaviour, so refit and save them again.
+- **`analyze_mutual_information()` silently skipped categorical features.** String, categorical and boolean columns are now scored as discrete features, so results and reports can contain more rows. Constant, datetime and identifier-like columns are left out.
+- **`select_by_statistical_test()` gave different results between runs** when `score_func` was `'mutual_info_classif'` or `'mutual_info_regression'`, and changed the global NumPy random state. Both now use a fixed seed.
+- **Duration (timedelta) columns were treated as numeric** when picking columns automatically, which crashed `select_features_auto()`.
+- **`FeatureSelector.selected_features` kept the previous result** when a selection method returned early.
+- **Constant features no longer get an "Unequal variances detected" warning** with `check_assumptions=True`.
+
+### Changed
+
+- **`create_ratio_features()` warns when the denominator contains zeros**, since those ratios become extremely large. The values themselves are unchanged.
+
 ## [3.0.0] - 2026-12-30
 
 ### Added

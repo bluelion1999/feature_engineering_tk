@@ -9,7 +9,7 @@
 - **Repository**: https://github.com/bluelion1999/feature_engineering_tk
 - **Default Branch**: master
 - **Python Version**: 3.8+
-- **Current Version**: 3.0.0
+- **Current Version**: 3.0.1
 - **Last Major Enhancement**: 2026-12-30 (Correctness release)
 
 ---

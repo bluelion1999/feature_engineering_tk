@@ -126,7 +126,9 @@ class FeatureEngineer(FeatureEngineeringBase):
         `encode_categorical_label()`/`encode_categorical_ordinal()` and
         enabling `save_transformers()`/`load_transformers()` plus consistent
         handling of unseen categories at inference time via the stored
-        encoder's `handle_unknown='ignore'` setting.
+        encoder's `handle_unknown='ignore'` setting. The encoder produces the
+        same columns in the same order as this method. It expects values as
+        text, with missing values as 'nan'.
 
         Args:
             columns: List of columns to encode
@@ -157,15 +159,6 @@ class FeatureEngineer(FeatureEngineeringBase):
                 logger.warning(f"Column '{col}' has {unique_count} unique values. "
                              "Consider using other encoding methods for high cardinality.")
 
-            # Fit-and-store a OneHotEncoder independently of the pd.get_dummies()
-            # transform below. This is what actually gets persisted via
-            # save_transformers()/load_transformers() - the get_dummies() call
-            # remains the source of the returned DataFrame's columns/values so
-            # this fix doesn't change the method's existing output contract.
-            encoder = OneHotEncoder(handle_unknown='ignore', sparse_output=False)
-            encoder.fit(df_result[[col]].astype(str))
-            self.encoders[f"{col}_onehot"] = encoder
-
             dummies = pd.get_dummies(
                 df_result[col],
                 prefix=prefix.get(col, col),
@@ -173,6 +166,26 @@ class FeatureEngineer(FeatureEngineeringBase):
                 dummy_na=dummy_na,
                 dtype=int
             )
+
+            # get_dummies() defines the returned columns. The encoder stored for
+            # save_transformers() is given the same categories in the same order,
+            # so that it reproduces them.
+            text = df_result[[col]].astype(object).where(df_result[[col]].notna(), 'nan').astype(str)
+            categories = [str(value) for value in pd.Categorical(df_result[col]).categories]
+            if dummy_na:
+                categories.append('nan')
+            self.encoders.pop(f"{col}_onehot", None)
+            if categories:
+                encoder = OneHotEncoder(
+                    categories=[np.array(categories, dtype=object)],
+                    drop='first' if drop_first else None,
+                    handle_unknown='ignore',
+                    sparse_output=False
+                )
+                self.encoders[f"{col}_onehot"] = encoder.fit(text)
+            else:
+                logger.warning(f"Column '{col}' has no values, so no encoder is stored for it")
+
 
             df_result = pd.concat([df_result, dummies], axis=1)
             df_result = df_result.drop(columns=[col])
@@ -669,6 +682,13 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         if name is None:
             name = f"{numerator}_to_{denominator}_ratio"
+
+        n_zero = int((df_result[denominator] == 0).sum())
+        if n_zero:
+            logger.warning(
+                f"Denominator '{denominator}' is zero in {n_zero} row(s). Their ratio is "
+                f"numerator / epsilon ({epsilon}), which can be extremely large."
+            )
 
         # Fixed: Division by zero protection with configurable epsilon
         df_result[name] = df_result[numerator] / (df_result[denominator] + epsilon)

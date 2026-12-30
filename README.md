@@ -1,4 +1,4 @@
-# Feature Engineering Toolkit v3.0.0
+# Feature Engineering Toolkit v3.0.1
 
 [![PyPI version](https://badge.fury.io/py/feature-engineering-tk.svg)](https://badge.fury.io/py/feature-engineering-tk)
 [![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
@@ -30,6 +30,12 @@ pip install feature-engineering-tk
 ```
 
 **Requirements:** Python 3.8+
+
+## What's New in v3.0.1
+
+- **One-hot encoders** you save now produce exactly the columns `encode_categorical_onehot()` returned. Refit and save again any encoders from earlier versions
+- **Mutual information** analysis includes categorical features
+- **Ratio features** warn when the denominator contains zeros
 
 ## What's New in v3.0.0
 

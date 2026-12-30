@@ -14,6 +14,14 @@ from .exceptions import ColumnNotFoundError
 
 logger = logging.getLogger(__name__)
 
+# A non-numeric column with more distinct values than this, and with more than
+# this share of its values distinct, looks like an identifier, not a category.
+_ID_MIN_DISTINCT = 20
+_ID_DISTINCT_RATIO = 0.5
+
+# Results of pd.api.types.infer_dtype for date and time values
+_DATETIME_KINDS = {'datetime64', 'datetime', 'date', 'timedelta64', 'timedelta', 'time', 'period'}
+
 
 def _is_string_like_dtype(dtype) -> bool:
     """
@@ -134,15 +142,15 @@ def get_numeric_columns(
         columns: Optional subset of columns to filter. If None, checks all columns.
 
     Returns:
-        List of column names with numeric dtypes
+        List of column names with numeric dtypes (durations do not count as numeric)
     """
     if columns is None:
         # Get all numeric columns
-        return df.select_dtypes(include=[np.number]).columns.tolist()
+        return df.select_dtypes(include=[np.number], exclude=['timedelta']).columns.tolist()
     else:
         # Get numeric columns from specified subset
         subset_df = df[columns]
-        return subset_df.select_dtypes(include=[np.number]).columns.tolist()
+        return subset_df.select_dtypes(include=[np.number], exclude=['timedelta']).columns.tolist()
 
 
 def validate_numeric_columns(
@@ -251,7 +259,7 @@ def get_feature_columns(
 
     # Select columns based on type
     if numeric_only:
-        cols = df.select_dtypes(include=[np.number]).columns.tolist()
+        cols = df.select_dtypes(include=[np.number], exclude=['timedelta']).columns.tolist()
     else:
         cols = df.columns.tolist()
 
@@ -259,3 +267,45 @@ def get_feature_columns(
     feature_cols = [col for col in cols if col not in exclude_columns]
 
     return feature_cols
+
+
+def encode_categories(X: pd.DataFrame) -> pd.DataFrame:
+    """
+    Replace usable non-numeric columns with integer codes, for scoring only.
+
+    Missing values get a code of their own (-1). Datetime-like columns, columns
+    that look like identifiers and columns with unhashable values are left out
+    with a warning. Columns with a single value are left out too.
+    """
+    codes = {}
+    for col in X.columns:
+        series = X[col]
+        if (getattr(series.dtype, 'kind', 'O') in 'mM'
+                or pd.api.types.infer_dtype(series, skipna=True) in _DATETIME_KINDS):
+            logger.warning(f"Column '{col}' holds dates or times, skipping. "
+                           "Extract datetime features first to have it considered")
+            continue
+
+        if isinstance(series.dtype, pd.CategoricalDtype):
+            col_codes = series.cat.codes.to_numpy()
+        else:
+            try:
+                col_codes = pd.factorize(series)[0]
+            except TypeError:
+                logger.warning(f"Column '{col}' holds unhashable values, skipping")
+                continue
+
+        known = col_codes[col_codes >= 0]
+        n_distinct = len(np.unique(known))
+        if n_distinct > _ID_MIN_DISTINCT and n_distinct / len(known) > _ID_DISTINCT_RATIO:
+            logger.warning(f"Column '{col}' looks like an identifier "
+                           f"({n_distinct} distinct values in {len(known)} rows), skipping")
+            continue
+
+        if len(np.unique(col_codes)) < 2:
+            logger.info(f"Column '{col}' has a single value, skipping")
+            continue
+
+        codes[col] = col_codes
+
+    return pd.DataFrame(codes, index=X.index)

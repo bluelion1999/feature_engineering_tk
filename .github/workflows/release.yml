@@ -96,7 +96,9 @@ jobs:
       - name: Extract this version's CHANGELOG section
         shell: bash
         run: |
-          awk '/^## \[/{if (p) exit; p=1; next} p' CHANGELOG.md > release_notes.md
+          # Skip [Unreleased], which is always the first heading
+          awk '/^## \[/{if (p) exit; if (/^## \[[0-9]/) p=1; next} p' CHANGELOG.md > release_notes.md
+          grep -q '[^[:space:]]' release_notes.md || { echo "::error::Release notes are empty"; exit 1; }
           cat release_notes.md
 
       - name: Create GitHub Release

@@ -114,6 +114,10 @@ class DataAnalyzer(FeatureEngineeringBase):
         """
         Detect outliers using IQR method.
 
+        The method can't be used when both quartiles are equal, because every
+        value but the most common one would be an outlier. Such columns are
+        skipped, with a warning.
+
         Args:
             columns: Columns to check. If None, uses all numeric columns.
             multiplier: How many IQRs beyond the quartiles a value must be
@@ -132,6 +136,13 @@ class DataAnalyzer(FeatureEngineeringBase):
             Q1 = self.df[col].quantile(0.25)
             Q3 = self.df[col].quantile(0.75)
             IQR = Q3 - Q1
+
+            if IQR == 0:
+                if self.df[col].nunique() > 1:
+                    logger.warning(f"Column '{col}' has no spread between its quartiles, so the iqr method would "
+                                   "treat every other value as an outlier. It is skipped; consider the "
+                                   "zscore method.")
+                continue
 
             lower_bound = Q1 - multiplier * IQR
             upper_bound = Q3 + multiplier * IQR

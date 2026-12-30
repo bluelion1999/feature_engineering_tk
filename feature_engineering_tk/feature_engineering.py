@@ -9,7 +9,7 @@ from sklearn.preprocessing import (
 )
 from typing import List, Optional, Dict, Union, Any
 
-from ._encoders import ObjectOrdinalEncoder, TextOneHotEncoder, _as_objects, _as_text
+from ._encoders import ObjectOrdinalEncoder, TextOneHotEncoder, _as_number, _as_objects, _as_text, _holds_numbers
 from .base import FeatureEngineeringBase
 from .utils import (
     validate_columns,
@@ -82,6 +82,9 @@ class FeatureEngineer(FeatureEngineeringBase):
         """
         Encode categorical columns using label encoding.
 
+        Codes follow the sorted values: numeric order for numbers, and
+        alphabetical order for everything else.
+
         Missing values (NaN) are preserved rather than being encoded as a
         literal 'nan' category: only non-null values are fit/transformed, and
         NaN positions remain NaN in the result. Because NaN cannot be
@@ -111,7 +114,11 @@ class FeatureEngineer(FeatureEngineeringBase):
 
             num_classes = 0
             if len(non_null_values) > 0:
-                encoded_values = encoder.fit_transform(non_null_values)
+                encoder.fit(non_null_values)
+                if _holds_numbers(df_result.loc[non_null_mask, col]):
+                    # As text, 10 would come before 2
+                    encoder.classes_ = np.array(sorted(encoder.classes_, key=_as_number), dtype=encoder.classes_.dtype)
+                encoded_values = encoder.transform(non_null_values)
                 num_classes = len(encoder.classes_)
             else:
                 encoded_values = np.array([], dtype='int64')
@@ -209,8 +216,7 @@ class FeatureEngineer(FeatureEngineeringBase):
                     handle_unknown='ignore',
                     sparse_output=False
                 )
-                encoder.numeric = pd.api.types.infer_dtype(df_result[col], skipna=True) in (
-                    'integer', 'floating', 'mixed-integer-float')
+                encoder.numeric = _holds_numbers(df_result[col])
                 self.encoders[f"{col}_onehot"] = encoder.fit(text)
             else:
                 logger.warning(f"Column '{col}' has no values, so no encoder is stored for it")

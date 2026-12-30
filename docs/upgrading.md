@@ -14,6 +14,7 @@
 | Saved one-hot encoders before 3.0.1 | Fit and save them again, so that they match the encoded columns |
 | Saved one-hot encoders of numeric columns (3.1.1 and earlier) | Fit and save them again, so that 1 and 1.0 match |
 | Expect -1 for missing values from `encode_categorical_ordinal()` (3.1.1 and earlier) | Handle `NaN`, or fill the missing values first |
+| Use codes from `encode_categorical_label()` on numeric columns (3.1.2 and earlier) | Encode the training data and retrain, because codes now follow numeric order. Saved encoders keep the old codes |
 | Rely on `convert_dtypes()`, `create_datetime_features()` or `create_aggregations()` skipping what fails (3.1.0 and earlier) | Catch `ValidationError`, or fix the input |
 
 VIF values change, because they are now computed with an intercept. Earlier values were wrong for most data.

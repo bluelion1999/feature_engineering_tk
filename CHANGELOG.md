@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`suggest_feature_engineering()` suggested binning for noise.** For classification it did so for about 94% of unrelated features, because it only required that the class averages were similar. It now also requires that the classes are spread differently across the feature's range (chi-square test, 1% false discovery rate), and suggests up to three features, strongest first.
+- **`encode_categorical_label()` sorted numbers as text**, so 10 came before 2. Codes for numeric columns now follow numeric order. Encoders that are already saved keep their old codes.
+- **`detect_outliers_iqr()` flagged every unusual value in columns that are mostly one value.** When both quartiles are equal, the column is now skipped with a warning, as in `handle_outliers()`. This also affects `has_outliers` in `analyze_target_distribution()`.
+- **Stored one-hot encoders didn't match numbers by value** when the column had pandas' `category` type.
+
 ## [3.1.2] - 2026-12-30
 
 ### Fixed

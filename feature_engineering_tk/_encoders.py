@@ -18,6 +18,12 @@ def _as_text(X: pd.DataFrame) -> pd.DataFrame:
     return X.astype(object).where(X.notna(), 'nan').astype(str)
 
 
+def _holds_numbers(values: pd.Series) -> bool:
+    """Check whether a column's values are numbers, whatever its dtype. Text such as '1' is not."""
+    kind = pd.api.types.infer_dtype(values.astype(object), skipna=True)
+    return kind in ('integer', 'floating', 'mixed-integer-float')
+
+
 def _as_number(text: str) -> Optional[Decimal]:
     # Decimal is exact, so large identifiers stay distinct
     try:

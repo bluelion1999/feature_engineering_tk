@@ -341,11 +341,6 @@ class DataPreprocessor(FeatureEngineeringBase):
                 Q1 = df_result[col].quantile(0.25)
                 Q3 = df_result[col].quantile(0.75)
                 IQR = Q3 - Q1
-                if IQR == 0:
-                    logger.warning(f"Column '{col}' has no spread between its quartiles, so the iqr method "
-                                   f"would treat every other value as an outlier. It is left unchanged; "
-                                   f"consider method='zscore'.")
-                    continue
                 lower_bound = Q1 - multiplier * IQR
                 upper_bound = Q3 + multiplier * IQR
 

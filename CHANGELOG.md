@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.1] - 2026-12-30
+
 ### Fixed
 
 - **Failed conversions were hidden.** These methods logged a message and returned data that was unconverted or missing columns. They now raise `ValidationError` and change nothing:

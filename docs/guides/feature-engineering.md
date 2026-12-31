@@ -49,6 +49,8 @@ engineer.create_log_transform(['salary'])  # shifts columns that contain values 
 engineer.create_sqrt_transform(['revenue'])  # skips columns with negative values
 ```
 
+All three raise an error for a column with infinite values or without any values.
+
 ## New features
 
 ```python

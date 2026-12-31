@@ -62,8 +62,7 @@ Look here before writing a helper.
 | `is_infinite()` | `_columns` | `_operations`, `data_analysis`, `preprocessing`, `target_analyzer/statistical`, `utils` |
 | `without_infinite()` | `_columns` | `data_analysis`, `target_analyzer/visualization` |
 | `to_floats()` | `_columns` | `_operations`, `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/statistical`, `target_analyzer/suggestions`, `target_analyzer/visualization` |
-| `require_floats()` | `_columns` | `_pipeline_steps`, `transformers` |
-| `with_fractions()` | `_columns` | `feature_engineering`, `preprocessing` |
+| `require_floats()` | `_columns` | `_pipeline_steps`, `feature_engineering`, `transformers` |
 | `require_finite()` | `utils` | `feature_engineering`, `feature_selection`, `transformers` |
 | `require_single_values()` | `utils` | `_pipeline_steps`, `feature_engineering`, `preprocessing` |
 | `require_list()` | `utils` | `feature_engineering`, `preprocessing`, `transformers` |
@@ -77,7 +76,6 @@ Look here before writing a helper.
 | `to_json_types()` | `utils` | `preprocessing`, `target_analyzer/reporting` |
 | `iqr_limits()` | `_operations` | `_pipeline_steps`, `data_analysis`, `preprocessing` |
 | `zscore_limits()` | `_operations` | `_pipeline_steps`, `preprocessing` |
-| `log_offset()` | `_operations` | `_pipeline_steps`, `feature_engineering` |
 | `missing_indicator()` | `_operations` | `_pipeline_steps`, `preprocessing` |
 | `aggregation_name()` | `_operations` | `_pipeline_steps`, `feature_engineering` |
 | `_shapiro()` | `statistical_utils` | `target_analyzer/core`, `target_analyzer/statistical` |

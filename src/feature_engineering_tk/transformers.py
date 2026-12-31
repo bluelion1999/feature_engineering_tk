@@ -14,7 +14,7 @@ import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 
 from ._columns import common_float_dtype, is_date, require_floats
-from ._operations import SCALERS
+from ._operations import SCALERS, log_offset
 from .exceptions import (
     ColumnNotFoundError,
     EmptyDataFrameError,
@@ -285,3 +285,88 @@ class Scale(Operation):
             values = np.asarray(self.scaler_.transform(numbers if named else numbers.to_numpy()))
             numbers = pd.DataFrame(values, index=X.index, columns=self.columns_)
         return Changes(replaced={column: numbers[column] for column in self.columns_})
+
+
+class ColumnFunction(Operation):
+    """
+    Base class: add a column with a function of each column. The original stays.
+
+    Subclasses set name, which ends the name of the new column, and implement _calculate().
+    """
+
+    name = ''
+
+    def _calculate(self, values: pd.Series, column: str) -> pd.Series:
+        """Return the function's result, with NaN where it isn't defined."""
+        raise NotImplementedError
+
+    def _fit_columns(self, X, columns):
+        self.dtypes_ = {column: common_float_dtype(X[[column]]) for column in columns}
+
+    def _changes(self, X):
+        return Changes(new={
+            f"{column}_{self.name}": self._calculate(require_floats(X[column]), column).astype(self.dtypes_[column])
+            for column in self.columns_})
+
+    def _drop_invalid(self, values: pd.Series, invalid: pd.Series, column: str) -> pd.Series:
+        """Replace values the function isn't defined for with NaN, and warn."""
+        if invalid.any():
+            logger.warning(f"Column '{column}' has {int(invalid.sum())} value(s) below the range that '{self.name}' "
+                           "learned in training. The result is missing for them.")
+        return values.mask(invalid)
+
+
+class Log(ColumnFunction):
+    """
+    Add the natural logarithm of numeric columns, as '{column}_log'.
+
+    A column with values of 0 or less in training is shifted first, so that its
+    lowest value becomes 1. New values below that range have a missing result.
+
+    Args:
+        columns: The columns to use, or 'numeric' for all numeric columns
+
+    Attributes:
+        offsets_: What is added to each column first
+
+    Example:
+        >>> X_train = Log(['income']).fit_transform(X_train)
+    """
+
+    name = 'log'
+
+    def _fit_columns(self, X, columns):
+        self.offsets_ = {column: log_offset(known_floats(X, column).min()) for column in columns}
+        for column, offset in self.offsets_.items():
+            if offset:
+                logger.info(f"Column '{column}' has values of 0 or less, so {offset} is added before the logarithm")
+        super()._fit_columns(X, columns)
+
+    def _calculate(self, values, column):
+        shifted = values + self.offsets_[column]
+        return np.log(self._drop_invalid(shifted, shifted <= 0, column))
+
+
+class Sqrt(ColumnFunction):
+    """
+    Add the square root of numeric columns, as '{column}_sqrt'.
+
+    Negative values are an error in training, and have a missing result in new data.
+
+    Args:
+        columns: The columns to use, or 'numeric' for all numeric columns
+
+    Example:
+        >>> X_train = Sqrt(['income']).fit_transform(X_train)
+    """
+
+    name = 'sqrt'
+
+    def _fit_columns(self, X, columns):
+        for column in columns:
+            if known_floats(X, column).min() < 0:
+                raise ValidationError(f"Column '{column}' has negative values, which have no square root")
+        super()._fit_columns(X, columns)
+
+    def _calculate(self, values, column):
+        return np.sqrt(self._drop_invalid(values, values < 0, column))

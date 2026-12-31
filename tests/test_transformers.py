@@ -20,7 +20,7 @@ from feature_engineering_tk import (
     TransformerNotFittedError,
     ValidationError,
 )
-from feature_engineering_tk.transformers import Scale
+from feature_engineering_tk.transformers import Log, Scale, Sqrt
 
 
 @pytest.fixture
@@ -163,3 +163,87 @@ def test_feature_engineer_still_stores_the_scikit_learn_scaler(df):
 def test_listing_a_column_twice_scales_it_once(df):
     once = FeatureEngineer(df).scale_features(['age'])
     pd.testing.assert_frame_equal(FeatureEngineer(df).scale_features(['age', 'age']), once)
+
+
+def add_interactively(name, df):
+    return getattr(FeatureEngineer(df), f'create_{name}_transform')(['a'])
+
+
+def add_in_pipeline(name, df):
+    return FeaturePipeline([(name, ['a'])]).fit_transform(df)
+
+
+def add_alone(name, df):
+    return {'log': Log, 'sqrt': Sqrt}[name](['a']).fit_transform(df)
+
+
+@pytest.mark.parametrize('name', ['log', 'sqrt'])
+@pytest.mark.parametrize('run', [add_interactively, add_in_pipeline, add_alone])
+class TestLogAndSqrt:
+    @pytest.mark.parametrize('dtype, expected', [
+        ('float64', 'float64'), ('float32', 'float32'), ('float16', 'float32'), ('int8', 'float64'), ('Int64', 'float64'),
+        ('Float64', 'float64'), ('Sparse[float64]', 'float64')])
+    def test_adds_an_exact_column(self, run, name, dtype, expected):
+        """The square root of a small integer used to have only three correct digits."""
+        df = pd.DataFrame({'a': pd.Series([28, 70, 126]).astype(dtype)})
+        result = run(name, df)
+        assert result.columns.tolist() == ['a', f'a_{name}'] and result['a'].dtype == df['a'].dtype
+        assert result[f'a_{name}'].dtype == expected
+        np.testing.assert_allclose(result[f'a_{name}'], getattr(np, name)([28.0, 70, 126]), rtol=1e-6)
+
+    def test_missing_values_stay_missing(self, run, name):
+        result = run(name, pd.DataFrame({'a': [1.0, np.nan, 4.0]}, index=[5, 5, 7]))
+        assert result[f'a_{name}'].isna().tolist() == [False, True, False]
+        assert result.index.tolist() == [5, 5, 7]
+
+    @pytest.mark.parametrize('values, error, match', [
+        ([np.nan, np.nan], ValidationError, "'a' has no values"),
+        ([1.0, np.inf], InfiniteValuesError, "'a'"),
+        ([1j, 2], DataTypeError, "'a'"),
+    ])
+    def test_unusable_columns_are_an_error(self, run, name, values, error, match):
+        with pytest.raises(error, match=match):
+            run(name, pd.DataFrame({'a': values}))
+
+
+def test_log_says_how_far_it_shifts_a_column(caplog):
+    with caplog.at_level('INFO'):
+        FeatureEngineer(pd.DataFrame({'a': [-1.0, 5], 'b': [1, 2]})).create_log_transform(['a', 'b'])
+    assert "'a' has values of 0 or less, so 2.0 is added" in caplog.text and "'b' has" not in caplog.text
+
+
+def test_log_and_sqrt_use_what_training_showed(caplog):
+    train, new = pd.DataFrame({'a': [-1.0, 0, 5]}), pd.DataFrame({'a': [-3.0, 5]})
+    log = Log(['a']).fit(train)
+    assert log.offsets_ == {'a': 2}
+    np.testing.assert_allclose(log.transform(train)['a_log'], np.log([1, 2, 7]))
+    np.testing.assert_allclose(log.transform(new)['a_log'], [np.nan, np.log(7)])
+    assert "'a' has 1 value(s) below" in caplog.text
+    with pytest.raises(ValidationError, match='negative'):
+        Sqrt(['a']).fit(train)
+    assert Log('numeric').fit_transform(train.assign(b='x')).columns.tolist() == ['a', 'b', 'a_log']
+
+
+def test_feature_engineer_skips_the_square_root_of_negative_columns(caplog):
+    df = pd.DataFrame({'a': [-1.0, 4], 'b': [1.0, 4]})
+    assert FeatureEngineer(df).create_sqrt_transform(['a', 'b', 'nope']).columns.tolist() == ['a', 'b', 'b_sqrt']
+    assert caplog.text.count('nope') == 1
+    assert "negative values, which have no square root: ['a']" in caplog.text
+
+
+@pytest.mark.parametrize('name', ['log', 'sqrt'])
+def test_feature_engineer_replaces_its_columns_when_run_again(name):
+    """A notebook cell can run twice, also with the columns that the first run added."""
+    engineer = FeatureEngineer(pd.DataFrame({'a': [1.0, 4], 'b': [2, 3]}))
+    add = getattr(engineer, f'create_{name}_transform')
+    once = add(['a', 'a'], inplace=True).df.copy()
+    pd.testing.assert_frame_equal(add(['a'], inplace=True).df, once)
+    assert add(['a', f'a_{name}']).columns.tolist() == ['a', 'b', f'a_{name}', f'a_{name}_{name}']
+
+
+@pytest.mark.parametrize('name', ['log', 'sqrt'])
+def test_an_error_leaves_the_feature_engineer_unchanged(name):
+    engineer = FeatureEngineer(pd.DataFrame({'a': [1.0, 4], 'b': [2, np.inf]}))
+    with pytest.raises(InfiniteValuesError, match="'b'"):
+        getattr(engineer, f'create_{name}_transform')(['a', 'b'], inplace=True)
+    assert engineer.df.columns.tolist() == ['a', 'b']

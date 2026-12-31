@@ -21,7 +21,6 @@ from ._operations import (
     DATETIME_PARTS,
     aggregation_name,
     iqr_limits,
-    log_offset,
     missing_indicator,
     zscore_limits,
 )
@@ -54,8 +53,10 @@ from .preprocessing import DataPreprocessor
 from .transformers import (
     COLUMN_GROUPS,
     Changes,
+    Log,
     Operation,
     Scale,
+    Sqrt,
     apply_changes,
     check_choice,
     check_columns,
@@ -553,42 +554,6 @@ class TargetEncode(Step):
         if distinct == 2:
             return positions[:, None].astype(float)
         return np.eye(distinct)[positions]
-
-
-class Log(Step):
-    def fit(self, X):
-        self.offsets = {}
-        for column in self.columns:
-            self.offsets[column] = log_offset(known_floats(X, column).min())
-
-    def apply(self, X):
-        new = {}
-        for column, offset in self.offsets.items():
-            values = require_floats(X[column]) + offset
-            new[f"{column}_log"] = np.log(_drop_invalid(values, values <= 0, column, 'log'))
-        return Changes(new=new)
-
-
-class Sqrt(Step):
-    def fit(self, X):
-        for column in self.columns:
-            if known_floats(X, column).min() < 0:
-                raise ValidationError(f"Column '{column}' has negative values, which have no square root")
-
-    def apply(self, X):
-        new = {}
-        for column in self.columns:
-            values = require_floats(X[column])
-            new[f"{column}_sqrt"] = np.sqrt(_drop_invalid(values, values < 0, column, 'sqrt'))
-        return Changes(new=new)
-
-
-def _drop_invalid(values: pd.Series, invalid: pd.Series, column: str, step: str) -> pd.Series:
-    """Replace values a function isn't defined for with NaN, and warn."""
-    if invalid.any():
-        logger.warning(f"Column '{column}' has {int(invalid.sum())} value(s) below the range that '{step}' "
-                       "learned in training. The result is missing for them.")
-    return values.mask(invalid)
 
 
 class Bin(Step):

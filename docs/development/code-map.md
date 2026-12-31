@@ -14,7 +14,7 @@ A module only imports from layers below its own.
 | 7 | `_pipeline_steps`, `target_analyzer/__init__` |
 | 6 | `preprocessing`, `target_analyzer/core`, `target_analyzer/quality` |
 | 5 | `data_analysis`, `feature_engineering`, `feature_selection`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
-| 4 | `base`, `statistical_utils`, `target_analyzer/reporting`, `target_analyzer/visualization` |
+| 4 | `base`, `statistical_utils`, `target_analyzer/reporting`, `target_analyzer/visualization`, `transformers` |
 | 3 | `_encoders`, `_operations`, `utils` |
 | 2 | `_columns` |
 | 1 | `constants`, `exceptions` |
@@ -29,14 +29,18 @@ graph TD
     _pipeline_steps --> feature_engineering
     _pipeline_steps --> feature_selection
     _pipeline_steps --> preprocessing
+    _pipeline_steps --> transformers
     data_analysis --> _operations
     feature_engineering --> _encoders
     feature_engineering --> _operations
+    feature_engineering --> transformers
     pipeline --> _pipeline_steps
+    pipeline --> transformers
     preprocessing --> _operations
     preprocessing --> data_analysis
     target_analyzer --> data_analysis
     target_analyzer --> statistical_utils
+    transformers --> _operations
 ```
 
 ## Shared functions
@@ -49,7 +53,7 @@ Look here before writing a helper.
 | `is_integer()` | `_columns` | `data_analysis`, `feature_engineering`, `preprocessing` |
 | `is_complex()` | `_columns` | `data_analysis`, `target_analyzer/statistical` |
 | `is_boolean()` | `_columns` | `data_analysis`, `feature_engineering`, `preprocessing` |
-| `is_date()` | `_columns` | `_pipeline_steps`, `data_analysis`, `feature_engineering`, `target_analyzer/statistical` |
+| `is_date()` | `_columns` | `_pipeline_steps`, `data_analysis`, `feature_engineering`, `target_analyzer/statistical`, `transformers` |
 | `is_object()` | `_columns` | `preprocessing`, `target_analyzer/visualization` |
 | `is_category()` | `_columns` | `_pipeline_steps`, `data_analysis`, `preprocessing`, `utils` |
 | `is_extension()` | `_columns` | `feature_engineering`, `preprocessing`, `target_analyzer/visualization` |
@@ -58,15 +62,16 @@ Look here before writing a helper.
 | `is_infinite()` | `_columns` | `_operations`, `data_analysis`, `preprocessing`, `target_analyzer/statistical`, `utils` |
 | `without_infinite()` | `_columns` | `data_analysis`, `target_analyzer/visualization` |
 | `to_floats()` | `_columns` | `_operations`, `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/statistical`, `target_analyzer/suggestions`, `target_analyzer/visualization` |
+| `require_floats()` | `_columns` | `_pipeline_steps`, `transformers` |
 | `with_fractions()` | `_columns` | `feature_engineering`, `preprocessing` |
-| `require_finite()` | `utils` | `_pipeline_steps`, `feature_engineering`, `feature_selection` |
+| `require_finite()` | `utils` | `feature_engineering`, `feature_selection`, `transformers` |
 | `require_single_values()` | `utils` | `_pipeline_steps`, `feature_engineering`, `preprocessing` |
-| `require_list()` | `utils` | `_pipeline_steps`, `feature_engineering`, `preprocessing` |
+| `require_list()` | `utils` | `feature_engineering`, `preprocessing`, `transformers` |
 | `effect_size_name()` | `utils` | `statistical_utils`, `target_analyzer/statistical` |
 | `validate_columns()` | `utils` | `data_analysis`, `feature_engineering`, `preprocessing`, `target_analyzer/statistical`, `target_analyzer/visualization` |
-| `get_numeric_columns()` | `utils` | `_pipeline_steps`, `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
+| `get_numeric_columns()` | `utils` | `_pipeline_steps`, `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/statistical`, `target_analyzer/suggestions`, `transformers` |
 | `validate_numeric_columns()` | `utils` | `data_analysis`, `feature_engineering`, `preprocessing` |
-| `get_string_columns()` | `utils` | `_pipeline_steps`, `data_analysis`, `preprocessing` |
+| `get_string_columns()` | `utils` | `_pipeline_steps`, `data_analysis`, `preprocessing`, `transformers` |
 | `get_feature_columns()` | `utils` | `feature_selection`, `target_analyzer/quality`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
 | `encode_categories()` | `utils` | `feature_selection`, `target_analyzer/statistical` |
 | `to_json_types()` | `utils` | `preprocessing`, `target_analyzer/reporting` |

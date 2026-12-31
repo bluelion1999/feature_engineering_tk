@@ -132,11 +132,22 @@ Learn feature steps from training data and apply them unchanged to new data.
 
 Create it with `FeaturePipeline(steps)`.
 
-- **`fit(X, y=None)`**: Learn every step's values from training data.
+- **`fit(X, y=None)`**: Learn from training data.
 - **`fit_transform(X, y=None)`**: Learn from training data and return it transformed.
-- **`transform(X)`**: Apply the learned steps to data.
+- **`transform(X)`**: Apply what was learned to data.
+- **`get_feature_names_out(input_features=None)`**: Get the names of the columns that transform returns.
 - **`get_params(deep=True)`**: Get the parameters: the steps and, if deep, every step's options.
 - **`set_params(**params)`**: Set the steps, or single options of a step. Call fit again afterwards.
+
+## Scale
+
+Put numeric columns on a common scale.
+
+Create it with `Scale(columns, method='standard')`.
+
+- **`fit(X, y=None)`**: Learn from training data.
+- **`fit_transform(X, y=None)`**: Learn from training data and return it transformed.
+- **`transform(X)`**: Apply what was learned to data.
 - **`get_feature_names_out(input_features=None)`**: Get the names of the columns that transform returns.
 
 ## Functions

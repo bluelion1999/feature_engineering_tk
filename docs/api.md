@@ -40,6 +40,7 @@ Create it with `TargetAnalyzer(df, target_column, task='auto')`.
 - **`analyze_target_distribution()`**: Analyze target distribution for regression tasks.
 - **`generate_summary_report()`**: Generate a comprehensive text summary report with executive summary.
 - **`analyze_feature_target_relationship(feature_columns=None, correct_multiple_tests=False, alpha=0.05, report_effect_sizes=False, check_assumptions=False)`**: Analyze relationship between features and target using appropriate statistical tests.
+- **`compare_groups(column, confidence=0.95)`**: Find out which groups differ in a numeric column, and by how much.
 - **`analyze_class_wise_statistics(feature_columns=None, confidence_level=0.95, include_ci=False)`**: Compute statistics for each feature broken down by target class (classification only).
 - **`analyze_feature_correlations(feature_columns=None, method='pearson', include_ci=False, check_linearity=False, confidence_level=0.95)`**: Analyze correlations between numeric features and target (regression only).
 - **`analyze_mutual_information(feature_columns=None)`**: Calculate mutual information between features and target.
@@ -382,6 +383,7 @@ Options:
 - **`validate_sample_size(groups, test_type='anova', min_size=30)`**: Validate sample size requirements for statistical tests.
 - **`check_chi2_expected_frequencies(contingency_table, min_expected=5.0)`**: Check if chi-square test is valid based on expected cell frequencies.
 - **`welch_anova(groups)`**: Compare group means with Welch's ANOVA, which does not assume equal variances.
+- **`compare_pairs(groups, method='tukey', labels=None, confidence=0.95)`**: Compare every pair of groups, to find out which ones differ.
 - **`cohens_d(group1, group2, pooled=True)`**: Calculate Cohen's d effect size for difference between two groups.
 - **`eta_squared(groups, f_statistic=None, df_between=None, df_within=None)`**: Calculate eta-squared (η²) effect size for ANOVA.
 - **`epsilon_squared(h_statistic, n)`**: Calculate epsilon-squared (ε²) effect size for the Kruskal-Wallis H-test.

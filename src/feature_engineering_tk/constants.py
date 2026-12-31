@@ -13,6 +13,9 @@ RANDOM_STATE = 42
 ALPHA = 0.05
 CONFIDENCE_LEVEL = 0.95
 BOOTSTRAP_SAMPLES = 1000
+PAIR_METHODS = ['tukey', 'games_howell', 'dunn']
+RANGE_POINTS = 8  # Critical values computed exactly before the others are interpolated
+MAX_COMPARED_GROUPS = 20  # More have over 190 pairs, which is slow and hard to read
 MIN_NORMALITY_ROWS = 3  # Shapiro-Wilk needs three values
 MAX_SHAPIRO_ROWS = 5000  # Shapiro-Wilk p-values are unreliable for more rows
 MIN_GROUP_SIZE = 30  # From this size, group means are treated as approximately normal
@@ -24,6 +27,7 @@ EFFECT_SIZE_NAMES = ('negligible', 'small', 'medium', 'large')
 COHENS_D_LIMITS = (0.2, 0.5, 0.8)
 VARIANCE_EXPLAINED_LIMITS = (0.01, 0.06, 0.14)  # Eta-squared and epsilon-squared
 CRAMERS_V_LIMITS = {1: (0.10, 0.30, 0.50), 2: (0.07, 0.21, 0.35), 3: (0.06, 0.17, 0.29)}  # By min(rows, columns) - 1
+CLIFFS_DELTA_LIMITS = (0.147, 0.33, 0.474)  # Romano et al. (2006), matching the limits of Cohen's d
 CORRELATION_LIMITS = (0.0, 0.3, 0.5)  # Correlations are never called negligible
 
 # Outliers

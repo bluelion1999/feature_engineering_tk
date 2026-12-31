@@ -22,16 +22,28 @@ from ..constants import (
     BOOTSTRAP_SAMPLES,
     CONFIDENCE_LEVEL,
     CORRELATION_LIMITS,
+    MAX_COMPARED_GROUPS,
     MIN_GROUP_SIZE,
     MIN_NORMALITY_ROWS,
     NONLINEAR_CORRELATION_GAP,
     RANDOM_STATE,
 )
-from ..exceptions import InvalidMethodError
-from ..utils import effect_size_name, encode_categories, get_feature_columns, get_numeric_columns, validate_columns
+from ..exceptions import ColumnNotFoundError, DataTypeError, InsufficientDataError, InvalidMethodError, ValidationError
+from ..results import GroupComparison
+from ..utils import (
+    effect_size_name,
+    encode_categories,
+    get_feature_columns,
+    get_numeric_columns,
+    require_finite,
+    validate_columns,
+)
 
 # Configure logging
 logger = logging.getLogger(__name__)
+
+# How to compare pairs of groups after each test of all groups
+FOLLOW_UPS = {'ANOVA F-test': 'tukey', "Welch's ANOVA": 'games_howell', 'Kruskal-Wallis H-test': 'dunn'}
 
 
 def _select_group_test(groups: List[pd.Series]) -> Tuple[str, bool, List[str]]:
@@ -356,6 +368,70 @@ class StatisticalMixin:
         df_results = df_results.sort_values('pvalue')
 
         return df_results
+
+    def compare_groups(self, column: str, confidence: float = CONFIDENCE_LEVEL) -> GroupComparison:
+        """
+        Find out which groups differ in a numeric column, and by how much.
+
+        For classification, the groups are the classes of the target and column is a
+        numeric feature. For regression, the groups are the categories of column, and
+        the target is compared.
+
+        The test for any difference is chosen from the data, as in
+        analyze_feature_target_relationship(check_assumptions=True). The pairs are
+        compared with the method that belongs to it: Tukey after ANOVA, Games-Howell
+        after Welch's ANOVA, and Dunn after Kruskal-Wallis. Their p-values already
+        account for the number of pairs.
+
+        Args:
+            column: The feature
+            confidence: Confidence level of the intervals for the differences
+
+        Returns:
+            GroupComparison with the attributes test_type, pvalue, effect_size, groups and pairs, among others
+
+        Raises:
+            ColumnNotFoundError: If column doesn't exist
+            DataTypeError: If the target has classes and column isn't numeric
+            ValidationError: If the feature is numeric for regression, or there are too many groups
+            InsufficientDataError: If fewer than two groups have values
+
+        Example:
+            >>> result = TargetAnalyzer(df, 'plan').compare_groups('income')
+            >>> print(result.pairs)
+        """
+        if column not in self.df.columns:
+            raise ColumnNotFoundError(column, list(self.df.columns))
+        if column == self.target_column:
+            raise ValidationError(f"'{column}' is the target. Choose a feature")
+        if self.task == 'classification':
+            values, by = column, self.target_column
+            if not is_numeric(self.df[column]):
+                raise DataTypeError(column, 'numeric', str(self.df[column].dtype))
+        else:
+            values, by = self.target_column, column
+            if is_numeric(self.df[column]):
+                raise ValidationError(f"The target and '{column}' are both numeric, so there are no groups. Bin "
+                                      "the feature first, or use analyze_feature_correlations()")
+
+        numbers = to_floats(self.df[values])
+        require_finite(numbers, values)
+        known = {label: group.dropna() for label, group in numbers.groupby(countable(self.df[by]))}
+        known = {label: group for label, group in known.items() if len(group)}
+        if len(known) < 2:
+            raise InsufficientDataError(f"comparing groups of '{by}'", required=2, actual=len(known))
+        if len(known) > MAX_COMPARED_GROUPS:
+            raise ValidationError(f"'{by}' has {len(known)} groups, and at most {MAX_COMPARED_GROUPS} can be compared in "
+                                  "pairs. Combine rare ones first, for example with transformers.GroupRare")
+
+        groups = list(known.values())
+        overall = _compare_groups(groups, check_assumptions=True, report_effect_sizes=True)
+        method = FOLLOW_UPS[overall['test_type']]
+        summary = pd.DataFrame([{'group': label, 'rows': len(group), 'mean': group.mean(), 'median': group.median(),
+                                 'std': group.std()} for label, group in known.items()])
+        return GroupComparison(
+            values=values, by=by, groups=summary, pairs_method=method, **overall,
+            pairs=statistical_utils.compare_pairs(groups, method, labels=list(known), confidence=confidence))
 
     def analyze_class_wise_statistics(self,
                                       feature_columns: Optional[List[str]] = None,

@@ -10,6 +10,7 @@ from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from typing import List, Optional, Tuple, Union, Dict, Callable, Any
 
 from .base import FeatureEngineeringBase
+from .constants import FEATURES_TO_KEEP, HIGH_CORRELATION, RANDOM_STATE, TASKS
 from .utils import (
     encode_categories,
     get_numeric_columns,
@@ -19,8 +20,6 @@ from .exceptions import ColumnNotFoundError, DataTypeError, InvalidMethodError, 
 
 # Configure logging
 logger = logging.getLogger(__name__)
-
-TASKS = ['classification', 'regression']
 
 
 def _eta_squared(feature: pd.Series, groups: pd.Series) -> float:
@@ -189,7 +188,7 @@ class FeatureSelector(FeatureEngineeringBase):
         # Rounding keeps floating point noise from deciding between equal features
         return strength.astype(float).round(10).fillna(-1.0)
 
-    def select_by_correlation(self, threshold: float = 0.7,
+    def select_by_correlation(self, threshold: float = HIGH_CORRELATION,
                                method: str = 'pearson',
                                exclude_columns: Optional[List[str]] = None,
                                task: Optional[str] = None) -> List[str]:
@@ -243,7 +242,7 @@ class FeatureSelector(FeatureEngineeringBase):
 
         return selected
 
-    def select_by_target_correlation(self, k: int = 10,
+    def select_by_target_correlation(self, k: int = FEATURES_TO_KEEP,
                                       method: str = 'pearson',
                                       exclude_columns: Optional[List[str]] = None) -> List[str]:
         """
@@ -311,7 +310,7 @@ class FeatureSelector(FeatureEngineeringBase):
 
         return X, y
 
-    def select_by_statistical_test(self, k: int = 10,
+    def select_by_statistical_test(self, k: int = FEATURES_TO_KEEP,
                                     task: str = 'classification',
                                     score_func: Optional[Union[str, Callable]] = None,
                                     exclude_columns: Optional[List[str]] = None) -> List[str]:
@@ -371,8 +370,8 @@ class FeatureSelector(FeatureEngineeringBase):
                 'f_classif': f_classif,
                 'f_regression': f_regression,
                 # Unseeded, these draw from (and advance) the global numpy random state
-                'mutual_info_classif': partial(mutual_info_classif, random_state=42),
-                'mutual_info_regression': partial(mutual_info_regression, random_state=42),
+                'mutual_info_classif': partial(mutual_info_classif, random_state=RANDOM_STATE),
+                'mutual_info_regression': partial(mutual_info_regression, random_state=RANDOM_STATE),
                 'chi2': chi2
             }
             if isinstance(score_func, str):
@@ -394,10 +393,10 @@ class FeatureSelector(FeatureEngineeringBase):
 
         return selected
 
-    def select_by_importance(self, k: int = 10,
+    def select_by_importance(self, k: int = FEATURES_TO_KEEP,
                              task: str = 'classification',
                              n_estimators: int = 100,
-                             random_state: Optional[int] = 42,
+                             random_state: Optional[int] = RANDOM_STATE,
                              exclude_columns: Optional[List[str]] = None,
                              include_categorical: bool = False) -> List[str]:
         """

@@ -10,6 +10,7 @@ This file holds what every session needs. Read the linked page before working in
 |---|---|
 | Any code change | [conventions](docs/development/conventions.md) |
 | Where code belongs, stored state | [architecture](docs/development/architecture.md) |
+| Existing helpers, dependencies | [code map](docs/development/code-map.md) |
 | Tests | [testing](docs/development/testing.md) |
 | Statistics, choice of test | [statistics guide](docs/guides/statistics.md) |
 | Docs | [documentation](docs/development/documentation.md) |
@@ -25,6 +26,7 @@ pip install -e ".[dev]"
 pytest tests/                                  # everything
 pytest tests/test_preprocessing.py -k outlier  # part of it
 python docs/generate_api.py                    # after changing a public method or docstring
+python docs/generate_code_map.py               # after adding a module or a shared function
 ```
 
 ## Rules
@@ -39,6 +41,7 @@ python docs/generate_api.py                    # after changing a public method 
 8. **New statistics need a simulation** in `tests/test_calibration.py` showing a nominal error rate or coverage.
 9. **Support Python 3.8** and the minimum versions in `pyproject.toml`.
 10. **Test first**, and see the test fail for the right reason.
+11. **Write everything once.** Look in the code map before adding a helper, and put thresholds in `constants.py`.
 
 ## When you finish a change
 

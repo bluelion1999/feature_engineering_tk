@@ -18,6 +18,7 @@ Each fact has one home. Link to it from anywhere else.
 ## Rules
 
 - After changing a public method or its docstring summary, run `python docs/generate_api.py`.
+- After adding a module or a shared function, run `python docs/generate_code_map.py`.
 - Guide examples must run from top to bottom. Tests check this.
 - Don't mark anything as new, or give test counts. Both go out of date.
 - `README.md` is for users: no testing or development details. It is also the PyPI page, so its links must be full URLs.

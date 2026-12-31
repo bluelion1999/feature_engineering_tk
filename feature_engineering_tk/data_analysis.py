@@ -8,7 +8,9 @@ from typing import List, Optional, Dict
 from statsmodels.stats.outliers_influence import variance_inflation_factor
 from statsmodels.tools.tools import add_constant
 
+from ._operations import iqr_limits
 from .base import FeatureEngineeringBase
+from .constants import HIGH_CORRELATION, IQR_MULTIPLIER, REPORT_WIDTH, ZSCORE_THRESHOLD
 from .utils import (
     validate_columns,
     validate_numeric_columns,
@@ -135,7 +137,7 @@ class DataAnalyzer(FeatureEngineeringBase):
             logger.warning(f"Columns {skipped} don't hold numbers, skipping outlier detection")
         return [col for col in columns if col not in skipped]
 
-    def detect_outliers_iqr(self, columns: Optional[List[str]] = None, multiplier: float = 1.5) -> Dict[str, pd.Series]:
+    def detect_outliers_iqr(self, columns: Optional[List[str]] = None, multiplier: float = IQR_MULTIPLIER) -> Dict[str, pd.Series]:
         """
         Detect outliers using IQR method.
 
@@ -158,27 +160,21 @@ class DataAnalyzer(FeatureEngineeringBase):
         outliers = {}
         for col in columns:
 
-            Q1 = self.df[col].quantile(0.25)
-            Q3 = self.df[col].quantile(0.75)
-            IQR = Q3 - Q1
-
-            if IQR == 0:
+            limits = iqr_limits(self.df[col], multiplier)
+            if limits.spread == 0:
                 if self.df[col].nunique() > 1:
                     logger.warning(f"Column '{col}' has no spread between its quartiles, so the iqr method would "
                                    "treat every other value as an outlier. It is skipped; consider the "
                                    "zscore method.")
                 continue
 
-            lower_bound = Q1 - multiplier * IQR
-            upper_bound = Q3 + multiplier * IQR
-
-            outlier_mask = (self.df[col] < lower_bound) | (self.df[col] > upper_bound)
+            outlier_mask = (self.df[col] < limits.low) | (self.df[col] > limits.high)
             if outlier_mask.sum() > 0:
                 outliers[col] = outlier_mask
 
         return outliers
 
-    def detect_outliers_zscore(self, columns: Optional[List[str]] = None, threshold: float = 3.0) -> Dict[str, pd.Series]:
+    def detect_outliers_zscore(self, columns: Optional[List[str]] = None, threshold: float = ZSCORE_THRESHOLD) -> Dict[str, pd.Series]:
         """
         Detect outliers using Z-score method.
 
@@ -241,7 +237,7 @@ class DataAnalyzer(FeatureEngineeringBase):
 
         return corr_matrix
 
-    def get_high_correlations(self, threshold: float = 0.7, method: str = 'pearson') -> pd.DataFrame:
+    def get_high_correlations(self, threshold: float = HIGH_CORRELATION, method: str = 'pearson') -> pd.DataFrame:
         """
         Find pairs of highly correlated features.
 
@@ -484,12 +480,8 @@ class DataAnalyzer(FeatureEngineeringBase):
 
             # Calculate statistics
             skewness = col_data.skew()
-            q1 = col_data.quantile(0.25)
-            q3 = col_data.quantile(0.75)
-            iqr = q3 - q1
-
-            # Detect outliers
-            outlier_mask = (col_data < (q1 - 1.5 * iqr)) | (col_data > (q3 + 1.5 * iqr))
+            limits = iqr_limits(col_data)
+            outlier_mask = (col_data < limits.low) | (col_data > limits.high)
             outlier_pct = (outlier_mask.sum() / len(col_data)) * 100
 
             # Determine binning strategy and number of bins
@@ -713,9 +705,9 @@ def quick_analysis(df: pd.DataFrame) -> None:
     rows, cols = shape
 
     # Print header
-    print("=" * 80)
+    print("=" * REPORT_WIDTH)
     print("                         DATA ANALYSIS REPORT")
-    print("=" * 80)
+    print("=" * REPORT_WIDTH)
     print()
 
     # Summary section
@@ -726,7 +718,7 @@ def quick_analysis(df: pd.DataFrame) -> None:
     else:
         print("  Issues: None detected")
     print()
-    print("-" * 80)
+    print("-" * REPORT_WIDTH)
 
     # Basic Information
     print()
@@ -813,7 +805,7 @@ def quick_analysis(df: pd.DataFrame) -> None:
 
         print()
 
-    print("=" * 80)
+    print("=" * REPORT_WIDTH)
 
 
 # Backward compatibility: Import TargetAnalyzer from new location

@@ -20,6 +20,7 @@
 ## Working on the toolkit
 
 - [Architecture](development/architecture.md): modules and how they fit together
+- [Code map](development/code-map.md): dependencies and shared functions
 - [Conventions](development/conventions.md): code patterns and naming
 - [Testing](development/testing.md): how to run and write tests
 - [Documentation](development/documentation.md): where each fact belongs

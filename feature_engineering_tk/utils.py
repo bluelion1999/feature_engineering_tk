@@ -6,18 +6,14 @@ all feature engineering toolkit classes.
 """
 
 import logging
-from typing import Any, Callable, List, Optional, Union
+from typing import Any, Callable, List, Optional, Sequence, Union
 import pandas as pd
 import numpy as np
 
+from .constants import EFFECT_SIZE_NAMES, ID_DISTINCT_RATIO, ID_MIN_DISTINCT
 from .exceptions import ColumnNotFoundError
 
 logger = logging.getLogger(__name__)
-
-# A non-numeric column with more distinct values than this, and with more than
-# this share of its values distinct, looks like an identifier, not a category.
-_ID_MIN_DISTINCT = 20
-_ID_DISTINCT_RATIO = 0.5
 
 # Results of pd.api.types.infer_dtype for date and time values
 _DATETIME_KINDS = {'datetime64', 'datetime', 'date', 'timedelta64', 'timedelta', 'time', 'period'}
@@ -78,6 +74,19 @@ def validate_and_copy_dataframe(df: pd.DataFrame) -> pd.DataFrame:
         logger.warning("Initializing with empty DataFrame")
 
     return df.copy()
+
+
+def require_list(name: str, value: Any) -> None:
+    """Raise TypeError if an argument is not a list."""
+    if not isinstance(value, list):
+        raise TypeError(f"{name} must be a list, got {type(value).__name__}")
+
+
+def effect_size_name(value: float, limits: Sequence[float]) -> str:
+    """Return 'negligible', 'small', 'medium' or 'large', given where the last three begin."""
+    if np.isnan(value):
+        return 'undefined'
+    return EFFECT_SIZE_NAMES[int(np.searchsorted(limits, value, side='right'))]
 
 
 def validate_columns(
@@ -297,7 +306,7 @@ def encode_categories(X: pd.DataFrame) -> pd.DataFrame:
 
         known = col_codes[col_codes >= 0]
         n_distinct = len(np.unique(known))
-        if n_distinct > _ID_MIN_DISTINCT and n_distinct / len(known) > _ID_DISTINCT_RATIO:
+        if n_distinct > ID_MIN_DISTINCT and n_distinct / len(known) > ID_DISTINCT_RATIO:
             logger.warning(f"Column '{col}' looks like an identifier "
                            f"({n_distinct} distinct values in {len(known)} rows), skipping")
             continue

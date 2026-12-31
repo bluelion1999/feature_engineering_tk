@@ -17,8 +17,7 @@ def method_name(self, columns: List[str], inplace: bool = False) -> Union[pd.Dat
     Raises:
         TypeError: If columns is not a list
     """
-    if not isinstance(columns, list):
-        raise TypeError("columns must be a list")
+    require_list('columns', columns)
 
     df_result = self.df if inplace else self.df.copy()
     valid_cols = validate_columns(df_result, columns)
@@ -27,14 +26,12 @@ def method_name(self, columns: List[str], inplace: bool = False) -> Union[pd.Dat
 
     # ... change df_result ...
 
-    if inplace:
-        self.df = df_result
-        return self
-    return df_result
+    return self._finish(df_result, inplace)
 ```
 
-- With `inplace=True`, assign `self.df` and return `self` on every path, early returns included.
-- `DataPreprocessor` methods also record the step with `_log_operation()`.
+- With `inplace=True`, assign `self.df` and return `self` on every path, early returns included. `_finish()` does both.
+- `DataPreprocessor` methods end with `_finish_and_log()`, which also records the step.
+- Add the method to `CHANGES` in `tests/behavior.py`, which checks it with every kind of column.
 
 ## Errors and logging
 
@@ -45,6 +42,7 @@ def method_name(self, columns: List[str], inplace: bool = False) -> Union[pd.Dat
 
 ## Numbers
 
+- Give thresholds, and defaults that several functions share, a name in `constants.py`. Numbers that are part of a formula stay there.
 - Check for zero variance before dividing by a standard deviation.
 - Missing values and constant columns are normal input. Decide what each method does with them and test it.
 - Pass a seed to anything random. Never use or change NumPy's global random state.

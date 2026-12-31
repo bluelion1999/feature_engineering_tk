@@ -1,6 +1,6 @@
 # Architecture direction for 3.3 to 4.0
 
-Status: proposed. Nothing here is built. The [roadmap](../../roadmap.md) says which version each part belongs to.
+Status: approved. Decision 3 is built, together with one home for constants and shared calculations. The rest is not. The [roadmap](../../roadmap.md) says which version each part belongs to.
 
 ## Goal
 

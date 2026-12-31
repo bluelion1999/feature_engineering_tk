@@ -14,15 +14,30 @@ from scipy.stats import chi2_contingency, f_oneway, pearsonr, spearmanr
 from sklearn.feature_selection import mutual_info_classif, mutual_info_regression
 from sklearn.metrics import r2_score
 
-from ..utils import countable, encode_categories, get_feature_columns, get_numeric_columns, is_infinite, validate_columns
+from ..constants import (
+    ALPHA,
+    BOOTSTRAP_SAMPLES,
+    CONFIDENCE_LEVEL,
+    CORRELATION_LIMITS,
+    MIN_GROUP_SIZE,
+    MIN_NORMALITY_ROWS,
+    NONLINEAR_CORRELATION_GAP,
+    RANDOM_STATE
+)
+from ..utils import (
+    countable,
+    effect_size_name,
+    encode_categories,
+    get_feature_columns,
+    get_numeric_columns,
+    is_infinite,
+    validate_columns
+)
 from ..exceptions import InvalidMethodError
 from .. import statistical_utils
 
 # Configure logging
 logger = logging.getLogger(__name__)
-
-# Group size from which group means are treated as approximately normal
-MIN_GROUP_SIZE = 30
 
 
 def _select_group_test(groups: List[pd.Series]) -> Tuple[str, bool, List[str]]:
@@ -169,7 +184,7 @@ class StatisticalMixin:
     def analyze_feature_target_relationship(self,
                                            feature_columns: Optional[List[str]] = None,
                                            correct_multiple_tests: bool = False,
-                                           alpha: float = 0.05,
+                                           alpha: float = ALPHA,
                                            report_effect_sizes: bool = False,
                                            check_assumptions: bool = False) -> pd.DataFrame:
         """
@@ -298,17 +313,8 @@ class StatisticalMixin:
                         }
 
                         if report_effect_sizes:
-                            abs_corr = abs(corr)
-                            if np.isnan(corr):
-                                interpretation = 'undefined'
-                            elif abs_corr < 0.3:
-                                interpretation = 'small'
-                            elif abs_corr < 0.5:
-                                interpretation = 'medium'
-                            else:
-                                interpretation = 'large'
                             result_dict['effect_size'] = corr
-                            result_dict['effect_interpretation'] = interpretation
+                            result_dict['effect_interpretation'] = effect_size_name(abs(corr), CORRELATION_LIMITS)
 
                         results.append(result_dict)
                     else:
@@ -360,7 +366,7 @@ class StatisticalMixin:
 
     def analyze_class_wise_statistics(self,
                                       feature_columns: Optional[List[str]] = None,
-                                      confidence_level: float = 0.95,
+                                      confidence_level: float = CONFIDENCE_LEVEL,
                                       include_ci: bool = False) -> Dict[str, pd.DataFrame]:
         """
         Compute statistics for each feature broken down by target class (classification only).
@@ -413,9 +419,9 @@ class StatisticalMixin:
                     median_ci = statistical_utils.bootstrap_ci(
                         class_data.values,
                         statistic_func=np.median,
-                        n_bootstrap=1000,
+                        n_bootstrap=BOOTSTRAP_SAMPLES,
                         confidence=confidence_level,
-                        random_state=42
+                        random_state=RANDOM_STATE
                     )
                     median_ci_lower.append(median_ci['ci_lower'])
                     median_ci_upper.append(median_ci['ci_upper'])
@@ -456,7 +462,7 @@ class StatisticalMixin:
                                      method: str = 'pearson',
                                      include_ci: bool = False,
                                      check_linearity: bool = False,
-                                     confidence_level: float = 0.95) -> pd.DataFrame:
+                                     confidence_level: float = CONFIDENCE_LEVEL) -> pd.DataFrame:
         """
         Analyze correlations between numeric features and target (regression only).
 
@@ -507,7 +513,7 @@ class StatisticalMixin:
                     'correlation': corr,
                     'abs_correlation': abs(corr),
                     'pvalue': pvalue,
-                    'significant': pvalue < 0.05
+                    'significant': pvalue < ALPHA
                 }
 
                 if include_ci:
@@ -524,7 +530,7 @@ class StatisticalMixin:
                     spearman_corr, _ = spearmanr(known[feature], known[self.target_column])
                     diff = abs(corr - spearman_corr)
 
-                    if diff > 0.2:
+                    if diff > NONLINEAR_CORRELATION_GAP:
                         result_dict['linearity_warning'] = f"Non-linear relationship detected (Spearman={spearman_corr:.3f}, diff={diff:.3f})"
                     else:
                         result_dict['linearity_warning'] = None
@@ -628,7 +634,7 @@ class StatisticalMixin:
         try:
             if self.task == 'classification':
                 y = pd.factorize(y)[0]  # scikit-learn rejects some types of label
-                mi_scores = mutual_info_classif(X, y, discrete_features=discrete, random_state=42)
+                mi_scores = mutual_info_classif(X, y, discrete_features=discrete, random_state=RANDOM_STATE)
 
                 # Fixed absolute bound (see docstring): does not depend on other
                 # features' scores, so a feature can only approach 1.0 by genuinely
@@ -642,7 +648,7 @@ class StatisticalMixin:
                     'normalized_mi': normalized_mi
                 })
             else:
-                mi_scores = mutual_info_regression(X, y, discrete_features=discrete, random_state=42)
+                mi_scores = mutual_info_regression(X, y, discrete_features=discrete, random_state=RANDOM_STATE)
 
                 # Relative-rank aid only -- see docstring for why regression has no
                 # defensible absolute [0, 1] normalization the way classification does.
@@ -702,13 +708,12 @@ class StatisticalMixin:
             'r2_score': r2_score(actual, pred)
         }
 
-        if len(residuals) >= 3:
+        if len(residuals) >= MIN_NORMALITY_ROWS:
             try:
-                shapiro_stat, shapiro_p = stats.shapiro(
-                    residuals.sample(min(5000, len(residuals)), random_state=42))
+                shapiro_stat, shapiro_p = statistical_utils._shapiro(residuals)
                 results['shapiro_stat'] = shapiro_stat
                 results['shapiro_pvalue'] = shapiro_p
-                results['residuals_normal'] = shapiro_p > 0.05
+                results['residuals_normal'] = shapiro_p > ALPHA
             except Exception as e:
                 logger.warning(f"Could not compute normality test on residuals: {e}")
 

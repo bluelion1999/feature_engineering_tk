@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A [roadmap](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/roadmap.md) for 3.3 to 4.0.
 
+### Fixed
+
+- `handle_outliers(method='iqr', action='cap')` crashed on `float32` columns with pandas 3. Capped `float32` columns now stay `float32` with every version of pandas.
+- `handle_missing_values(strategy='interpolate')` crashed on nullable columns with pandas 1.5.
+
+### Changed
+
+- Thresholds, defaults and shared calculations are each defined in one place. Results don't change.
+- `handle_outliers(action='cap')` logs the limits it used.
+
 ## [3.2.1] - 2026-12-31
 
 A bugfix release. Some fixes change results, or raise an error for calls that used to run:

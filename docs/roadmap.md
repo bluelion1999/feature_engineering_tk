@@ -32,13 +32,12 @@ Measured with `python -m benchmarks.roadmap_evidence`, on made-up data where the
 
 ## 3.3: complete the pipeline
 
-`FeaturePipeline` is the only safe way to treat new data like the training data, but some work still has to happen outside it. At least 11 operations also exist twice, once in the pipeline and once in the other classes, so fixes have to be made twice.
+`FeaturePipeline` is the only safe way to treat new data like the training data, but some work still has to happen outside it. Operations also still have two versions, one for the pipeline and one for the other classes. They now share their calculations, but handle columns and options separately.
 
-**Foundation**, built first and in this order. It adds nothing visible, but makes the rest smaller:
+**Foundation**, built first and in this order. The tests that make it safe already exist. It adds nothing visible, but makes the rest smaller:
 
 | Foundation | What it does | Size |
 |---|---|---|
-| Contract test | Runs every public method on about 25 kinds of column, and compares the output with 3.2.1 | M |
 | Project settings | One `pyproject.toml`, a `src` folder, `ruff` and `mypy`. CI tests the oldest libraries and Python 3.13 | S |
 | Column module | One place that handles missing, infinite, nullable and pyarrow values | M |
 | Steps as scikit-learn transformers | One class per operation, used by the pipeline, `FeatureEngineer` and `DataPreprocessor` | L |
@@ -77,7 +76,7 @@ GridSearchCV(make_pipeline(pipeline, model), {'featurepipeline__select__k': [10,
 
 Small corrections: replacing outliers with the median ignores infinite values, and the `datetime` step rejects whole numbers in object columns, as it does for number columns.
 
-**Main risk:** moving 11 operations could change results. Each moves in its own pull request, compared with the output of 3.2.1.
+**Main risk:** moving the operations could change results. Each moves in its own pull request, compared with the output of 3.2.1.
 
 **Done when** the tutorial notebook goes from raw data to a model using only a pipeline after the split, a test shows that cross-validation with `select` finds nothing in pure noise, and no operation is written twice.
 

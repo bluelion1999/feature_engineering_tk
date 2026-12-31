@@ -8,6 +8,7 @@ import pandas as pd
 import logging
 from typing import Dict, Any, List, Optional
 
+from ..constants import HIGH_MISSING_PERCENT, HIGH_VIF, LEAKAGE_EFFECT_SIZE, LEAKAGE_PVALUE
 from ..utils import countable, get_feature_columns
 from ..data_analysis import DataAnalyzer
 
@@ -100,13 +101,12 @@ class QualityMixin:
             # and Cramer's V, chosen to be in the same "near-total" spirit as the
             # regression branch's correlation > 0.99 (r^2 > 0.98) leakage gate,
             # while remaining reachable on eta^2/Cramer's V's bounded [0, 1] scale.
-            LEAKAGE_EFFECT_SIZE_THRESHOLD = 0.8
 
             rel_df = self.analyze_feature_target_relationship(report_effect_sizes=True)
             if not rel_df.empty and 'effect_size' in rel_df.columns:
                 suspicious = rel_df[
-                    (rel_df['pvalue'] < 1e-10) &
-                    (rel_df['effect_size'] >= LEAKAGE_EFFECT_SIZE_THRESHOLD)
+                    (rel_df['pvalue'] < LEAKAGE_PVALUE) &
+                    (rel_df['effect_size'] >= LEAKAGE_EFFECT_SIZE)
                 ]
                 leakage_suspects.extend([
                     {
@@ -183,10 +183,10 @@ class QualityMixin:
             quality = self.analyze_data_quality()
 
         if quality['missing_values']:
-            high_missing = [k for k, v in quality['missing_values'].items() if v['percent'] > 50]
+            high_missing = [k for k, v in quality['missing_values'].items() if v['percent'] > HIGH_MISSING_PERCENT]
             if high_missing:
                 recommendations.append(
-                    f"⚠ {len(high_missing)} features have >50% missing values: "
+                    f"⚠ {len(high_missing)} features have >{HIGH_MISSING_PERCENT}% missing values: "
                     f"{', '.join(map(str, high_missing[:3]))}{'...' if len(high_missing) > 3 else ''}. "
                     "Consider dropping or imputing."
                 )
@@ -274,10 +274,10 @@ class QualityMixin:
             if vif_df is None:
                 vif_df = self.calculate_vif()
             if not vif_df.empty:
-                high_vif = vif_df[vif_df['VIF'] > 10]
+                high_vif = vif_df[vif_df['VIF'] > HIGH_VIF]
                 if len(high_vif) > 0:
                     recommendations.append(
-                        f"📉 {len(high_vif)} features have high multicollinearity (VIF>10). "
+                        f"📉 {len(high_vif)} features have high multicollinearity (VIF>{HIGH_VIF}). "
                         f"Consider removing: {', '.join(map(str, high_vif.head(3)['feature']))}"
                     )
         except Exception as e:

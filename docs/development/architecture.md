@@ -1,9 +1,12 @@
 # Architecture
 
+The [code map](code-map.md) shows how the modules depend on each other and which functions they share.
+
 | Module | Responsibility |
 |---|---|
 | `base.py` | `FeatureEngineeringBase`: validates and copies the DataFrame, `get_dataframe()` |
 | `utils.py` | Shared column validation and selection, category encoding for scoring |
+| `constants.py` | Every threshold, default and list of choices |
 | `exceptions.py` | Exceptions, all under `MLToolkitError` |
 | `statistical_utils.py` | Statistical functions that don't depend on the classes |
 | `data_analysis.py` | `DataAnalyzer`, `quick_analysis()` |
@@ -12,6 +15,7 @@
 | `feature_engineering.py` | `FeatureEngineer`, with fitted `encoders` and `scalers` |
 | `feature_selection.py` | `FeatureSelector`, `select_features_auto()` |
 | `pipeline.py` | `FeaturePipeline`: input checks and running the steps |
+| `_operations.py` | Calculations that both the classes and the pipeline steps use, such as outlier limits |
 | `_encoders.py` | The scikit-learn encoders that `FeatureEngineer` stores |
 | `_pipeline_steps.py` | One class per pipeline step, listed in `STEPS` |
 
@@ -19,8 +23,10 @@
 
 ## Where logic belongs
 
+- **Everything is written once.** If two modules need a calculation, put it in `_operations.py` if it transforms data, in `statistical_utils.py` if it is a statistic, and in `utils.py` otherwise. `tests/test_structure.py` fails for copied code.
+- A number that is a decision goes in `constants.py`. Class attributes such as `TargetAnalyzer.MAX_NUMERIC_CLASSES` take their value from there, so that users can change them.
 - `FeaturePipeline` is a scikit-learn estimator, so `__init__` only stores `steps`. A new step needs a class, an entry in `STEPS`, a row in the [guide](../guides/pipelines.md) and a line in `ALL_STEPS` in the tests, which checks it against the whole contract. A step that learns from the target overrides `fit_apply()` instead of `fit()` and needs its own tests, as in `tests/test_target_encoding.py`.
-- The other five main classes inherit from `FeatureEngineeringBase`. Don't write another `__init__` check or `get_dataframe()`.
+- The other five main classes inherit from `FeatureEngineeringBase`. Don't write another `__init__` check, `get_dataframe()` or `_finish()`.
 - Column checks go through `utils.py`, so that every class treats dtypes the same way.
 - Outlier detection and VIF live in `DataAnalyzer`. `DataPreprocessor` and `TargetAnalyzer` delegate to it.
 - Group comparisons go through `_compare_groups()` in `target_analyzer/statistical.py`, which chooses the test. [Statistics](../guides/statistics.md) describes the rules.

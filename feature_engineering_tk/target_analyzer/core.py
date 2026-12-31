@@ -9,9 +9,23 @@ import pandas as pd
 import numpy as np
 import logging
 from typing import Any, Dict, Tuple
-from scipy import stats
 
+from .. import statistical_utils
 from ..base import FeatureEngineeringBase
+from ..constants import (
+    ALPHA,
+    BINNING_ALPHA,
+    CURVATURE_ALPHA,
+    LEAKAGE_CORRELATION,
+    LOW_UNIQUE_RATIO,
+    MAX_NUMERIC_CLASSES,
+    MIN_NORMALITY_ROWS,
+    MODERATE_IMBALANCE_RATIO,
+    NONLINEAR_IMPROVEMENT,
+    REPORT_WIDTH,
+    SEVERE_IMBALANCE_RATIO,
+    TASK_OPTIONS
+)
 from ..data_analysis import DataAnalyzer
 from ..exceptions import ColumnNotFoundError, ValidationError
 
@@ -27,12 +41,12 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
     for both classification and regression tasks.
     """
 
-    # Class constants for thresholds
-    MAX_NUMERIC_CLASSES = 20  # Numeric targets with more distinct values are treated as regression
-    NONLINEAR_IMPROVEMENT_THRESHOLD = 1.2  # A squared term must explain 20% more variance than a line
-    CURVATURE_ALPHA = 0.01  # Significance level for the squared term
-    LEAKAGE_CORRELATION_THRESHOLD = 0.99  # Pearson or Spearman, for numeric targets
-    BINNING_ALPHA = 0.01  # False discovery rate for suggesting that a feature is binned
+    # Thresholds that a subclass can change. constants.py explains them
+    MAX_NUMERIC_CLASSES = MAX_NUMERIC_CLASSES
+    NONLINEAR_IMPROVEMENT_THRESHOLD = NONLINEAR_IMPROVEMENT
+    CURVATURE_ALPHA = CURVATURE_ALPHA
+    LEAKAGE_CORRELATION_THRESHOLD = LEAKAGE_CORRELATION
+    BINNING_ALPHA = BINNING_ALPHA
 
     def __init__(self, df: pd.DataFrame, target_column: str, task: str = 'auto'):
         """
@@ -53,7 +67,7 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
 
         if target_column not in self.df.columns:
             raise ColumnNotFoundError(target_column, available_columns=list(self.df.columns))
-        if task not in ['auto', 'classification', 'regression']:
+        if task not in TASK_OPTIONS:
             raise ValueError("task must be 'auto', 'classification', or 'regression'")
 
         self.target_column = target_column
@@ -94,7 +108,7 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
             # A low unique ratio alone does not imply classes: rounded continuous
             # targets (prices, counts) reach it at any large sample size. Integer
             # targets are ambiguous, so say how to override.
-            if unique_ratio < 0.05 and (target % 1 == 0).all():
+            if unique_ratio < LOW_UNIQUE_RATIO and (target % 1 == 0).all():
                 logger.warning(
                     f"Target '{self.target_column}' has {unique_count} distinct integer values; "
                     "treating it as regression. If these are class labels, pass task='classification'."
@@ -192,7 +206,7 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
             imbalance_ratio = dist['count'].max() / min_count
 
         info = {
-            'is_balanced': imbalance_ratio <= 1.5,
+            'is_balanced': imbalance_ratio <= MODERATE_IMBALANCE_RATIO,
             'imbalance_ratio': imbalance_ratio,
             'majority_class': majority_class,
             'majority_count': int(dist['count'].max()),
@@ -201,10 +215,10 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
         }
 
         # Severity and recommendations
-        if imbalance_ratio > 3:
+        if imbalance_ratio > SEVERE_IMBALANCE_RATIO:
             info['severity'] = 'severe'
             info['recommendation'] = 'Consider using SMOTE, class weights, or stratified sampling'
-        elif imbalance_ratio > 1.5:
+        elif imbalance_ratio > MODERATE_IMBALANCE_RATIO:
             info['severity'] = 'moderate'
             info['recommendation'] = 'Consider using class weights or stratified sampling'
         else:
@@ -255,14 +269,12 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
         distribution['outlier_count'] = int(outlier_mask.sum()) if outlier_mask is not None else 0
 
         # Normality test (sample if dataset is large)
-        if len(target) >= 3:
+        if len(target) >= MIN_NORMALITY_ROWS:
             try:
-                sample_size = min(5000, len(target))
-                sample = target.sample(sample_size, random_state=42)
-                shapiro_stat, shapiro_p = stats.shapiro(sample)
+                shapiro_stat, shapiro_p = statistical_utils._shapiro(target)
                 distribution['shapiro_stat'] = shapiro_stat
                 distribution['shapiro_pvalue'] = shapiro_p
-                distribution['is_normal'] = shapiro_p > 0.05
+                distribution['is_normal'] = shapiro_p > ALPHA
             except Exception as e:
                 logger.warning(f"Could not compute normality test: {e}")
 
@@ -285,9 +297,9 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
         info = self.get_task_info()
 
         # Header
-        lines.append("=" * 80)
+        lines.append("=" * REPORT_WIDTH)
         lines.append("                         TARGET ANALYSIS REPORT")
-        lines.append("=" * 80)
+        lines.append("=" * REPORT_WIDTH)
         lines.append("")
 
         # Executive Summary
@@ -334,7 +346,7 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
                 lines.append(f"  Action:    {action}")
 
         lines.append("")
-        lines.append("-" * 80)
+        lines.append("-" * REPORT_WIDTH)
 
         # Task Information
         lines.append("")
@@ -382,7 +394,7 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
                     lines.append(f"  Normal:    {normality} (p={dist['shapiro_pvalue']:.4f})")
 
         lines.append("")
-        lines.append("=" * 80)
+        lines.append("=" * REPORT_WIDTH)
         return "\n".join(lines)
 
     def _match_predictions(self, predictions: Any) -> Tuple[pd.Series, pd.Series]:

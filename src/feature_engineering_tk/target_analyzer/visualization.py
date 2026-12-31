@@ -15,6 +15,7 @@ from matplotlib.figure import Figure
 from scipy import stats
 
 from .._columns import NUMBER_KINDS, is_extension, is_numeric, is_object, to_floats, value_kind, without_infinite
+from ..constants import PLOT_FEATURES
 from ..exceptions import DataTypeError, InvalidMethodError
 from ..utils import validate_columns
 
@@ -174,7 +175,8 @@ class VisualizationMixin:
         fig, ax = plt.subplots(figsize=figsize)
 
         if plot_type == 'box':
-            data.boxplot(column=feature, by=self.target_column, ax=ax)
+            data.boxplot(column=[feature], by=[self.target_column], ax=ax)  # lists also work for numbers as names
+            fig.suptitle('')  # pandas adds a second title
             ax.set_title(f'Box Plot: {feature} by {self.target_column}')
         elif plot_type == 'violin':
             sns.violinplot(data=data, x=self.target_column, y=feature, ax=ax)
@@ -201,7 +203,7 @@ class VisualizationMixin:
         return fig
 
     def plot_feature_vs_target(self, features: Optional[List[str]] = None,
-                               max_features: int = 6, figsize: tuple = (15, 10), show: bool = True) -> Optional[Figure]:
+                               max_features: int = PLOT_FEATURES, figsize: tuple = (15, 10), show: bool = True) -> Optional[Figure]:
         """
         Create scatter plots of features vs target (regression only).
 

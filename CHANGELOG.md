@@ -12,10 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`create_time_features()`:** past values, averages of past values and time since an event, for each group. A row only uses rows that are strictly earlier.
 - **`TargetAnalyzer.suggest_pipeline()`:** turns the suggestions into a `FeaturePipeline` to edit and fit. With `check=True`, optional steps stay only if they improve a linear model in cross-validation.
 - **`step` in `suggest_feature_engineering()`:** the pipeline step that carries out each suggestion.
+- **Plots in HTML reports:** `export_report()` shows the target's distribution and the features most related to it, inside the one file. Leave them out with `plots=False`.
 
 ### Changed
 
 - **`suggest_feature_engineering()`** suggests using parts of dates, and dropping text with a different value in almost every row. It used to suggest encoding both as categories.
+- **HTML and Markdown reports** have the same sections, titles and tables. Undefined numbers are shown as `N/A`.
+
+### Fixed
+
+- **`plot_feature_by_class()`** failed for box plots if columns are named with numbers.
 
 ## [3.4.0] - 2026-12-31
 

@@ -9,6 +9,7 @@ The [code map](code-map.md) shows how the modules depend on each other and which
 | `utils.py` | Shared column validation and selection, category encoding for scoring |
 | `constants.py` | Every threshold, default and list of choices |
 | `exceptions.py` | Exceptions, all under `MLToolkitError` |
+| `results.py` | What newer analyses return: objects with `to_frame()` and `to_dict()`. New analyses add a class here instead of returning a dictionary |
 | `statistical_utils.py` | Statistical functions that don't depend on the classes |
 | `data_analysis.py` | `DataAnalyzer`, `quick_analysis()` |
 | `target_analyzer/` | `TargetAnalyzer`, assembled from one mixin per file |

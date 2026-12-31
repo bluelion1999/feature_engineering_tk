@@ -13,6 +13,7 @@ Key Functions:
     - check_chi2_expected_frequencies: Validate chi-square assumptions
     - cohens_d: Calculate Cohen's d effect size
     - welch_anova: Compare group means without assuming equal variances
+    - compare_pairs: Find out which groups differ (Tukey, Games-Howell, Dunn)
     - eta_squared: Calculate eta-squared effect size for ANOVA
     - epsilon_squared: Calculate epsilon-squared effect size for Kruskal-Wallis
     - cramers_v: Calculate Cramér's V effect size for chi-square
@@ -23,11 +24,13 @@ Key Functions:
 """
 
 import logging
+from itertools import combinations
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
 from scipy import stats
+from scipy.interpolate import CubicSpline
 from statsmodels.stats.multitest import multipletests
 from statsmodels.stats.oneway import anova_oneway
 
@@ -35,6 +38,7 @@ from ._columns import known_values
 from .constants import (
     ALPHA,
     BOOTSTRAP_SAMPLES,
+    CLIFFS_DELTA_LIMITS,
     COHENS_D_LIMITS,
     CONFIDENCE_LEVEL,
     CRAMERS_V_LIMITS,
@@ -43,10 +47,12 @@ from .constants import (
     MIN_EXPECTED_FREQUENCY,
     MIN_GROUP_SIZE,
     MIN_NORMALITY_ROWS,
+    PAIR_METHODS,
     RANDOM_STATE,
+    RANGE_POINTS,
     VARIANCE_EXPLAINED_LIMITS,
 )
-from .exceptions import DataTypeError, InsufficientDataError
+from .exceptions import DataTypeError, InsufficientDataError, InvalidMethodError, ValidationError
 from .utils import effect_size_name
 
 logger = logging.getLogger(__name__)
@@ -481,6 +487,141 @@ def welch_anova(groups: List[Union[np.ndarray, pd.Series]]) -> Dict[str, float]:
         'df_between': float(df_between),
         'df_within': float(df_within)
     }
+
+
+def _mean_differences(groups: List[np.ndarray], first: np.ndarray, second: np.ndarray,
+                      equal_variances: bool) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Return the difference in means, its scale, the degrees of freedom and Cohen's d for each pair of groups.
+
+    The difference divided by its scale follows the studentized range distribution
+    if the groups don't differ. The scale is NaN where the test is undefined.
+    """
+    sizes = np.array([len(group) for group in groups])
+    means = np.array([group.mean() for group in groups])
+    variances = np.array([group.var(ddof=1) if len(group) > 1 and not _is_constant(group) else np.nan
+                          for group in groups])
+    if equal_variances:  # Tukey-Kramer: one variance for all groups
+        constant = np.array([_is_constant(group) or len(group) == 1 for group in groups])
+        within = np.where(constant, 0, variances)
+        freedom = sizes.sum() - len(groups)
+        pooled = ((sizes - 1) * within).sum() / freedom if freedom and not constant.all() else np.nan
+        spread, deviation = pooled / sizes, np.sqrt(pooled)
+        freedoms = np.full(len(first), float(freedom))
+    else:  # Games-Howell: Welch's degrees of freedom for each pair
+        with np.errstate(divide='ignore', invalid='ignore'):
+            spread, deviation = variances / sizes, np.sqrt((variances[first] + variances[second]) / 2)
+            freedoms = (spread[first] + spread[second]) ** 2 / (
+                spread[first] ** 2 / (sizes[first] - 1) + spread[second] ** 2 / (sizes[second] - 1))
+    difference = means[first] - means[second]
+    return difference, np.sqrt((spread[first] + spread[second]) / 2), freedoms, difference / deviation
+
+
+def _critical_ranges(n_groups: int, freedoms: np.ndarray, confidence: float) -> np.ndarray:
+    """
+    Return the studentized range that is exceeded by chance with probability 1 - confidence.
+
+    Each takes about 0.3 seconds to compute. For many different degrees of freedom, a few
+    are computed and the others interpolated, because the values are smooth in 1 / freedoms.
+    """
+    known = np.isfinite(freedoms)
+    ranges = np.full(len(freedoms), np.nan)
+    inverse = 1 / freedoms[known]
+    points = np.unique(inverse)
+    if len(points) > RANGE_POINTS:
+        points = np.linspace(points[0], points[-1], RANGE_POINTS)
+    if len(points):
+        exact = [stats.studentized_range.ppf(confidence, n_groups, 1 / point) for point in points]
+        ranges[known] = CubicSpline(points, exact)(inverse) if len(points) == RANGE_POINTS else np.interp(
+            inverse, points, exact)
+    return ranges
+
+
+def _rank_differences(groups: List[np.ndarray], first: np.ndarray, second: np.ndarray) -> np.ndarray:
+    """Return Dunn's z statistic for each pair of groups, corrected for ties."""
+    sizes = np.array([len(group) for group in groups])
+    total = sizes.sum()
+    ranks = stats.rankdata(np.concatenate(groups))
+    counts = np.unique(ranks, return_counts=True)[1].astype(float)
+    variance = total * (total + 1) / 12 - (counts ** 3 - counts).sum() / (12 * (total - 1))
+    if len(counts) == 1:
+        variance = np.nan  # all values are equal
+    means = np.array([part.mean() for part in np.split(ranks, np.cumsum(sizes)[:-1])])
+    return (means[first] - means[second]) / np.sqrt(variance * (1 / sizes[first] + 1 / sizes[second]))
+
+
+def compare_pairs(groups: List[Union[np.ndarray, pd.Series]],
+                  method: str = 'tukey',
+                  labels: Optional[List[Any]] = None,
+                  confidence: float = CONFIDENCE_LEVEL) -> pd.DataFrame:
+    """
+    Compare every pair of groups, to find out which ones differ.
+
+    The p-values already account for the number of pairs, so compare them with
+    your significance level directly.
+
+    Args:
+        groups: List of arrays/series, one per group. NaN values are ignored.
+        method: Match it with the test that compared all groups at once:
+            - 'tukey': After ANOVA. Assumes equal variances (Tukey-Kramer)
+            - 'games_howell': After Welch's ANOVA. Allows unequal variances
+            - 'dunn': After Kruskal-Wallis. Compares ranks, corrected with Holm's method
+        labels: Names of the groups. The default is their position
+        confidence: Confidence level of the intervals
+
+    Returns:
+        DataFrame with one row per pair:
+        - group1, group2: The groups
+        - difference: Mean of group1 minus mean of group2. For 'dunn', the medians
+        - ci_lower, ci_upper: Interval for the difference, which allows for all pairs. Not for 'dunn'
+        - statistic: The test statistic
+        - pvalue: Corrected p-value. NaN if undefined, for example without any variance
+        - effect_size: Cohen's d, from the standard deviation within all groups, or for
+          'games_howell' within the two. For 'dunn', Cliff's delta: how much more often a value of
+          group1 is higher than one of group2 than the reverse, from -1 to 1
+        - effect_interpretation: 'negligible', 'small', 'medium', 'large' or 'undefined'
+
+    Raises:
+        InvalidMethodError: If method is unknown
+        InsufficientDataError: If there are fewer than two groups, or a group has no values
+        ValidationError: If there isn't one label per group
+
+    Example:
+        >>> compare_pairs([[1, 2, 3], [2, 3, 4], [7, 8, 9]], labels=['a', 'b', 'c'])
+    """
+    if method not in PAIR_METHODS:
+        raise InvalidMethodError(method, PAIR_METHODS)
+    values = [_known_numbers(group).astype(float) for group in groups]
+    if len(values) < 2:
+        raise InsufficientDataError('comparing pairs of groups', required=2, actual=len(values))
+    if any(len(group) == 0 for group in values):
+        raise InsufficientDataError('comparing pairs of groups', required=1, actual=0)
+    labels = list(range(len(values))) if labels is None else list(labels)
+    if len(labels) != len(values):
+        raise ValidationError(f"There are {len(values)} groups, but {len(labels)} labels")
+
+    first, second = np.array(list(combinations(range(len(values)), 2))).T
+    pairs: Dict[str, Any] = {'group1': [labels[i] for i in first], 'group2': [labels[i] for i in second]}
+    if method == 'dunn':
+        medians = np.array([np.median(group) for group in values])
+        pairs['difference'] = medians[first] - medians[second]
+        pairs['statistic'] = _rank_differences(values, first, second)
+        pvalues = 2 * stats.norm.sf(np.abs(pairs['statistic']))
+        pairs['pvalue'] = apply_multiple_testing_correction(pvalues, method='holm')['corrected_pvalues']
+        # Only the statistic is needed, and the exact p-value is slow
+        wins = [stats.mannwhitneyu(values[i], values[j], method='asymptotic').statistic for i, j in zip(first, second)]
+        effects = [2 * won / (len(values[i]) * len(values[j])) - 1 for won, i, j in zip(wins, first, second)]
+        limits = CLIFFS_DELTA_LIMITS
+    else:
+        difference, scale, freedoms, effects = _mean_differences(values, first, second, method == 'tukey')
+        margin = _critical_ranges(len(values), np.where(np.isnan(scale), np.nan, freedoms), confidence) * scale
+        pairs.update(difference=difference, ci_lower=difference - margin, ci_upper=difference + margin,
+                     statistic=difference / scale)
+        pairs['pvalue'] = stats.studentized_range.sf(np.abs(pairs['statistic']), len(values), freedoms)
+        limits = COHENS_D_LIMITS
+    pairs['effect_size'] = effects
+    pairs['effect_interpretation'] = [effect_size_name(abs(effect), limits) for effect in effects]
+    return pd.DataFrame(pairs)
 
 
 # =====================================================

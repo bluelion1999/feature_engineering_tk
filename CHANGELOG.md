@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`TargetAnalyzer.compare_groups()`:** which groups differ, and by how much. It follows ANOVA with Tukey's test, Welch's ANOVA with Games-Howell, and Kruskal-Wallis with Dunn's test. The result is an object with `pairs`, `groups`, `to_frame()` and `to_dict()`.
+- **`statistical_utils.compare_pairs()`:** the same three follow-up tests for your own groups.
+
 ## [3.3.0] - 2026-12-31
 
 ### Added

@@ -4,7 +4,7 @@ import inspect
 from pathlib import Path
 
 import feature_engineering_tk as toolkit
-from feature_engineering_tk import statistical_utils, transformers
+from feature_engineering_tk import results, statistical_utils, transformers
 
 API_PATH = Path(__file__).parent / 'api.md'
 
@@ -13,6 +13,7 @@ TRANSFORMERS = [transformers.Impute, transformers.IndicateMissing, transformers.
                 transformers.GroupRare, transformers.TargetEncode, transformers.FrequencyEncode, transformers.Aggregate, transformers.Drop]
 CLASSES = [toolkit.DataAnalyzer, toolkit.TargetAnalyzer, toolkit.DataPreprocessor,
            toolkit.FeatureEngineer, toolkit.FeatureSelector, toolkit.FeaturePipeline, *TRANSFORMERS]
+RESULTS = [results.GroupComparison]
 FUNCTIONS = [toolkit.quick_analysis, toolkit.select_features_auto]
 
 HEADER = """# API reference
@@ -52,11 +53,12 @@ def _public_methods(cls):
 
 
 def _details(cls):
-    """Return the options and learned attributes from a transformer's docstring as a list."""
+    """Return the options and attributes from a class's docstring as a list."""
     lines = []
+    attributes = 'Learned by `fit()`:' if cls in TRANSFORMERS else 'Attributes:'
     for line in inspect.getdoc(cls).split('\n'):
         if line in ('Args:', 'Attributes:'):
-            lines += ['Options:' if line == 'Args:' else 'Learned by `fit()`:', '']
+            lines += ['Options:' if line == 'Args:' else attributes, '']
         elif line == 'Example:':
             break
         elif lines and line.startswith('        '):
@@ -80,6 +82,9 @@ def render():
         else:
             lines += [_entry(name, method) for name, method in _public_methods(cls)] + ['']
     lines += ['## Functions', ''] + [_entry(f.__name__, f) for f in FUNCTIONS] + ['']
+    for cls in RESULTS:
+        lines += [f"## {cls.__name__}", '', _summary(cls), ''] + _details(cls)
+        lines += [_entry(name, method) for name, method in _public_methods(cls)] + ['']
     lines += ['## statistical_utils', '']
     lines += [_entry(name, f) for name, f in vars(statistical_utils).items()
               if inspect.isfunction(f) and f.__module__ == statistical_utils.__name__ and not name.startswith('_')]

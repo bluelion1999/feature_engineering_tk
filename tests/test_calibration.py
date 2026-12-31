@@ -186,3 +186,42 @@ def test_target_encoding_noise_does_not_hurt_a_model():
 def test_target_encoding_finds_real_category_effects():
     """At most 0.56 of the variance can be explained."""
     assert _r2_with_target_encoding(1, cross_fitted=True) >= 0.35
+
+
+def _pair_false_alarms(draw_groups, method, n_sims=2000, seed=0):
+    """Share of datasets where any of the pairs of equal groups is called different."""
+    rng = np.random.default_rng(seed)
+    datasets = [draw_groups(rng) for _ in range(n_sims)]
+    count = len(datasets[0])
+    first, second = np.triu_indices(count, 1)
+    # The parts of compare_pairs(), because it takes up to half a second for each dataset
+    if method == 'dunn':
+        z = np.array([statistical_utils._rank_differences(groups, first, second) for groups in datasets])
+        # Holm's method rejects something exactly when the smallest p-value times the number of pairs is below 5%
+        return (2 * stats.norm.sf(np.abs(z)).min(axis=1) * len(first) < 0.05).mean()
+    parts = [statistical_utils._mean_differences(groups, first, second, method == 'tukey')[:3] for groups in datasets]
+    difference, scale, freedoms = (np.concatenate(part) for part in zip(*parts))
+    limits = statistical_utils._critical_ranges(count, freedoms, 0.95)
+    return (np.abs(difference) > limits * scale).reshape(n_sims, -1).any(axis=1).mean()
+
+
+@pytest.mark.parametrize('method, draw_groups', [
+    pytest.param('tukey', lambda r: [r.normal(0, 1, n) for n in (30, 30, 30, 30)], id='tukey'),
+    pytest.param('tukey', lambda r: [r.normal(0, 1, n) for n in (15, 40, 80)], id='tukey-uneven-sizes'),
+    pytest.param('games_howell', lambda r: [r.normal(0, s, n) for s, n in ((4, 20), (1, 60), (2, 40))],
+                 id='games-howell-uneven-variances'),
+    pytest.param('games_howell', lambda r: [r.normal(0, s, 30) for s in (1, 1, 5, 5)], id='games-howell-4-groups'),
+    pytest.param('dunn', lambda r: [r.exponential(1, n) for n in (15, 25, 40)], id='dunn-skewed'),
+    pytest.param('dunn', lambda r: [r.poisson(1, n).astype(float) for n in (20, 20, 20, 20)], id='dunn-ties'),
+])
+def test_comparing_pairs_rarely_finds_differences_in_noise(method, draw_groups):
+    # Holm's method and different group sizes make some of them stricter than 5%
+    assert 0.02 <= _pair_false_alarms(draw_groups, method) <= 0.065
+
+
+def test_tukey_would_fail_where_games_howell_is_chosen():
+    """The reason to choose the follow-up by the data: Tukey gives false alarms if small groups vary more."""
+    def draw(rng):
+        return [rng.normal(0, 4, 20), rng.normal(0, 1, 60), rng.normal(0, 1, 60)]
+    assert _pair_false_alarms(draw, 'tukey') > 0.12
+    assert _pair_false_alarms(draw, 'games_howell') <= 0.065

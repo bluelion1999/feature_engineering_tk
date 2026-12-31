@@ -46,6 +46,29 @@ Group comparisons use the standard ANOVA F-test, unless `check_assumptions=True`
 
 Turn this on when group sizes differ. Standard ANOVA can report far too many false positives when a small group has a large variance.
 
+### Which groups differ
+
+A group comparison only says that some group differs. `compare_groups()` says which ones, and by how much:
+
+```python
+result = analyzer.compare_groups('x')
+print(result.pairs)  # difference, interval, p-value and effect size for each pair of groups
+print(result.groups)  # rows, mean, median and standard deviation of each group
+result.to_dict()  # everything, for example for JSON
+```
+
+It chooses the test as above with `check_assumptions=True`, and compares the pairs with the method that belongs to it:
+
+| Test | Pairs | Difference | Effect size |
+|---|---|---|---|
+| ANOVA F-test | Tukey | Means, with intervals | Cohen's d |
+| Welch's ANOVA | Games-Howell | Means, with intervals | Cohen's d |
+| Kruskal-Wallis | Dunn, with Holm's correction | Medians | Cliff's delta |
+
+The p-values and intervals already account for the number of pairs, so don't correct them again. For classification, the groups are the classes of the target. For regression, they are the categories of the column you name. At most 20 groups are compared.
+
+Cliff's delta is the chance that a value from the first group is higher, minus the chance that it is lower. Dunn's test compares ranks, so it can find a difference between groups with equal medians.
+
 ### Reading the result
 
 - `significant` becomes `significant_raw` and `significant_corrected` when you correct for multiple tests.
@@ -66,7 +89,7 @@ statistical_utils.bootstrap_ci(df['x'], np.median, n_bootstrap=1000, random_stat
 
 ## Using the tests directly
 
-Each function returns a dictionary. They are all listed in the [API reference](../api.md#statistical_utils).
+Each function returns a dictionary, except where noted. They are all listed in the [API reference](../api.md#statistical_utils).
 
 ```python
 a, b = df['x'][:150], df['x'][150:]
@@ -75,5 +98,6 @@ statistical_utils.check_normality(a)['is_normal']
 statistical_utils.check_homogeneity_of_variance([a, b])['equal_variances']
 statistical_utils.welch_anova([a, b])['pvalue']
 statistical_utils.cohens_d(a, b)['interpretation']
+statistical_utils.compare_pairs([a, b], method='games_howell')  # a DataFrame
 statistical_utils.apply_multiple_testing_correction([0.01, 0.04, 0.3], method='fdr_bh')['reject']
 ```

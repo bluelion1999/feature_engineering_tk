@@ -40,6 +40,7 @@ Create it with `TargetAnalyzer(df, target_column, task='auto')`.
 - **`analyze_target_distribution()`**: Analyze target distribution for regression tasks.
 - **`generate_summary_report()`**: Generate a comprehensive text summary report with executive summary.
 - **`analyze_feature_target_relationship(feature_columns=None, correct_multiple_tests=False, alpha=0.05, report_effect_sizes=False, check_assumptions=False)`**: Analyze relationship between features and target using appropriate statistical tests.
+- **`compare_groups(column, confidence=0.95)`**: Find out which groups differ in a numeric column, and by how much.
 - **`analyze_class_wise_statistics(feature_columns=None, confidence_level=0.95, include_ci=False)`**: Compute statistics for each feature broken down by target class (classification only).
 - **`analyze_feature_correlations(feature_columns=None, method='pearson', include_ci=False, check_linearity=False, confidence_level=0.95)`**: Analyze correlations between numeric features and target (regression only).
 - **`analyze_mutual_information(feature_columns=None)`**: Calculate mutual information between features and target.
@@ -375,6 +376,28 @@ Options:
 - **`quick_analysis(df)`**: Perform a quick comprehensive analysis of a dataframe.
 - **`select_features_auto(df, target_column, task='classification', max_features=20, variance_threshold=0.0, correlation_threshold=0.9, include_categorical=True)`**: Automatically select features using a 3-step pipeline: variance thresholding, correlation filtering, and importance-based selection.
 
+## GroupComparison
+
+Whether groups differ, which ones, and by how much.
+
+Attributes:
+
+- `values`: The numeric column that is compared
+- `by`: The column that defines the groups
+- `test_type`: The test for any difference between the groups
+- `statistic`: Its statistic
+- `pvalue`: Its p-value
+- `effect_size`: Eta-squared, or epsilon-squared for the Kruskal-Wallis test
+- `effect_interpretation`: The effect size in words
+- `assumptions_met`: Whether every group is large, looks normal, and has a similar variance
+- `warnings`: What to be careful about
+- `groups`: Rows, mean, median and standard deviation of each group
+- `pairs_method`: The method for the pairs: 'tukey', 'games_howell' or 'dunn'
+- `pairs`: One row per pair of groups, as from statistical_utils.compare_pairs()
+
+- **`to_frame()`**: Get the comparison of every pair of groups.
+- **`to_dict()`**: Get everything as plain Python values, for example for JSON.
+
 ## statistical_utils
 
 - **`check_normality(data, method='shapiro', alpha=0.05)`**: Test normality assumption using Shapiro-Wilk or other tests.
@@ -382,6 +405,7 @@ Options:
 - **`validate_sample_size(groups, test_type='anova', min_size=30)`**: Validate sample size requirements for statistical tests.
 - **`check_chi2_expected_frequencies(contingency_table, min_expected=5.0)`**: Check if chi-square test is valid based on expected cell frequencies.
 - **`welch_anova(groups)`**: Compare group means with Welch's ANOVA, which does not assume equal variances.
+- **`compare_pairs(groups, method='tukey', labels=None, confidence=0.95)`**: Compare every pair of groups, to find out which ones differ.
 - **`cohens_d(group1, group2, pooled=True)`**: Calculate Cohen's d effect size for difference between two groups.
 - **`eta_squared(groups, f_statistic=None, df_between=None, df_within=None)`**: Calculate eta-squared (η²) effect size for ANOVA.
 - **`epsilon_squared(h_statistic, n)`**: Calculate epsilon-squared (ε²) effect size for the Kruskal-Wallis H-test.

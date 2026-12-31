@@ -15,7 +15,6 @@ toolkit classes, including regression tests for pandas dtype-fragility bugs:
 
 import pytest
 import pandas as pd
-import numpy as np
 from feature_engineering_tk.utils import (
     _is_string_like_dtype,
     validate_and_copy_dataframe,

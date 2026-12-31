@@ -11,7 +11,7 @@ from scipy import stats
 from typing import Dict, Any, List, Optional, Union
 
 from .. import statistical_utils
-from ..utils import get_feature_columns, get_numeric_columns
+from ..utils import countable, get_feature_columns, get_numeric_columns
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -211,7 +211,7 @@ class SuggestionsMixin:
             if len(col_data) == 0:
                 continue
 
-            cardinality = col_data.nunique()
+            cardinality = countable(col_data).nunique()
 
             if cardinality <= 5:
                 suggestions.append({
@@ -276,7 +276,7 @@ class SuggestionsMixin:
             if missing_pct > 5:
                 suggestions.append({
                     'feature': feature,
-                    'suggestion': f'Create missing indicator flag',
+                    'suggestion': 'Create missing indicator flag',
                     'reason': f'{missing_pct:.1f}% missing - missingness may be informative',
                     'priority': 'medium' if missing_pct > 20 else 'low'
                 })
@@ -463,7 +463,7 @@ class SuggestionsMixin:
             if has_outliers:
                 recommendations.append({
                     'model': 'Huber Regressor',
-                    'reason': f'Target has outliers (IQR method), robust to outliers',
+                    'reason': 'Target has outliers (IQR method), robust to outliers',
                     'priority': 'medium',
                     'considerations': 'More robust than Linear Regression for noisy data.'
                 })

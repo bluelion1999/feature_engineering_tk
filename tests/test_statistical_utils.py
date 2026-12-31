@@ -8,7 +8,6 @@ and confidence interval utilities.
 import warnings
 
 import numpy as np
-import pandas as pd
 import pytest
 from scipy import stats
 

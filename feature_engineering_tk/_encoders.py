@@ -5,7 +5,7 @@ from typing import Any, List, Optional
 
 import numpy as np
 import pandas as pd
-from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder
+from sklearn.preprocessing import LabelEncoder, OneHotEncoder, OrdinalEncoder
 
 
 def _as_objects(X: pd.DataFrame) -> pd.DataFrame:
@@ -57,6 +57,26 @@ class TextOneHotEncoder(OneHotEncoder):
             if self.numeric and X.shape[1] == 1:
                 X = X.apply(_match_numbers, categories=list(self.categories_[0]))
         return super().transform(X)
+
+
+class TextLabelEncoder(LabelEncoder):
+    """
+    Label encoder fitted on a column's values as text.
+
+    transform() accepts the column as it is. If it held numbers, `numeric` is
+    set and they are matched by value, as in TextOneHotEncoder.
+    """
+
+    numeric = False
+
+    def transform(self, y: Any) -> Any:
+        if isinstance(y, pd.DataFrame) and y.shape[1] == 1:
+            y = y.iloc[:, 0]
+        if np.ndim(y) == 1 and len(y) > 0:
+            text = _as_text(pd.DataFrame({'y': y}))['y']
+            y = _match_numbers(text, list(self.classes_)) if self.numeric else text
+            y = y.to_numpy(dtype=object)
+        return super().transform(y)
 
 
 class ObjectOrdinalEncoder(OrdinalEncoder):

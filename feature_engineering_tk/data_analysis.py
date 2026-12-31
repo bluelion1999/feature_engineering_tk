@@ -4,11 +4,7 @@ import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
 import seaborn as sns
 import logging
-from typing import List, Optional, Dict, Any, Union, Tuple
-from scipy import stats
-from scipy.stats import chi2_contingency, f_oneway, pearsonr, spearmanr
-from sklearn.feature_selection import mutual_info_classif, mutual_info_regression
-from sklearn.metrics import r2_score
+from typing import List, Optional, Dict
 from statsmodels.stats.outliers_influence import variance_inflation_factor
 from statsmodels.tools.tools import add_constant
 
@@ -17,10 +13,9 @@ from .utils import (
     validate_columns,
     validate_numeric_columns,
     get_numeric_columns,
-    get_feature_columns,
-    get_string_columns
+    get_string_columns,
+    countable
 )
-from . import statistical_utils
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -41,7 +36,7 @@ class DataAnalyzer(FeatureEngineeringBase):
             'columns': [list(self.df.columns)],
             'dtypes': [self.df.dtypes.to_dict()],
             'memory_usage_mb': [self.df.memory_usage(deep=True).sum() / 1024**2],
-            'duplicates': [self.df.duplicated().sum()]
+            'duplicates': [countable(self.df).duplicated().sum()]
         })
 
     def get_missing_summary(self) -> pd.DataFrame:
@@ -95,11 +90,12 @@ class DataAnalyzer(FeatureEngineeringBase):
 
         summary = []
         for col in cat_cols:
-            unique_count = self.df[col].nunique()
+            values = countable(self.df[col])
+            unique_count = values.nunique()
             if unique_count <= max_unique:
-                top_value = self.df[col].mode()[0] if len(self.df[col].mode()) > 0 else None
+                top_value = values.mode()[0] if len(values.mode()) > 0 else None
                 # Check if value_counts is empty before accessing .iloc[0]
-                value_counts = self.df[col].value_counts()
+                value_counts = values.value_counts()
                 summary.append({
                     'column': col,
                     'unique_count': unique_count,
@@ -262,7 +258,7 @@ class DataAnalyzer(FeatureEngineeringBase):
 
         cardinality = []
         for col in self.df.columns:
-            unique_count = self.df[col].nunique()
+            unique_count = countable(self.df[col]).nunique()
             cardinality.append({
                 'column': col,
                 'unique_count': unique_count,

@@ -184,7 +184,7 @@ class ReportingMixin:
         # Task Info
         lines.append("## Task Information")
         lines.append("")
-        lines.append(f"| Property | Value |")
+        lines.append("| Property | Value |")
         lines.append("|----------|-------|")
         lines.append(f"| Data Type | {report_data['task_info']['target_dtype']} |")
         lines.append(f"| Unique Values | {report_data['task_info']['unique_values']} |")

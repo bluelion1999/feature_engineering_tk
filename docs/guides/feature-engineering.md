@@ -95,4 +95,6 @@ encoded = encoder.transform(new[['city']])
 new[encoder.get_feature_names_out()] = encoded  # 'Paris' was never seen, so it is all zeros
 ```
 
+`encode_categorical_label()` stores its encoder as `'<column>_label'`. It takes one column, such as `encoder.transform(new['city'])`, and gives an error for missing values and for values it hasn't seen.
+
 The package must be installed wherever you load the file. Only load files you trust: joblib files can run code when loaded.

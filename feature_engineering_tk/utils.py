@@ -353,3 +353,34 @@ def to_json_types(value: Any) -> Any:
             return 'Infinity' if value > 0 else '-Infinity'
         return float(value)
     return str(value)
+
+
+def _countable_value(value: Any) -> Any:
+    try:
+        hash(value)
+        return value
+    except TypeError:
+        # repr() shortens long arrays, which would make different ones look equal
+        return repr(value.tolist() if isinstance(value, np.ndarray) else value)
+
+
+def countable(data: Union[pd.Series, pd.DataFrame]) -> Union[pd.Series, pd.DataFrame]:
+    """
+    Return data that pandas can count and compare, for counting only.
+
+    pandas can't count lists, dictionaries, sets or arrays, so they are replaced
+    with their text. Everything else is unchanged.
+    """
+    if isinstance(data, pd.DataFrame):
+        columns = [data.iloc[:, i] for i in range(data.shape[1])]
+        counted = [countable(column) for column in columns]
+        if all(new is old for new, old in zip(counted, columns)):
+            return data
+        return pd.concat(counted, axis=1)
+    # Lists only occur in columns that pandas calls mixed. Checking that first is much faster
+    if not pd.api.types.is_object_dtype(data) or not pd.api.types.infer_dtype(data, skipna=True).startswith('mixed'):
+        return data
+    values = [_countable_value(value) for value in data]
+    if all(new is old for new, old in zip(values, data)):
+        return data
+    return pd.Series(values, index=data.index, name=data.name, dtype=object)

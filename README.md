@@ -12,14 +12,15 @@ pip install feature-engineering-tk
 
 ## What it does
 
-| Class | Use it to |
+| Class or function | Use it to |
 |---|---|
 | `DataAnalyzer` | Explore any dataset: missing values, outliers, correlations, column type suggestions |
-| `TargetAnalyzer` | Relate features to a target with suitable statistical tests, get feature and model suggestions, export reports |
+| `TargetAnalyzer` | Relate features to a target with suitable statistical tests, get feature and model suggestions, turn them into a pipeline, export reports with plots |
 | `DataPreprocessor` | Clean data with chainable steps and keep a record of each one |
-| `FeatureEngineer` | Encode, scale and create features, and save fitted encoders and scalers |
-| `FeatureSelector` | Choose features by correlation, statistical test or importance |
+| `FeatureEngineer` | Encode, scale and create features, and turn the steps into a pipeline for new data |
+| `FeatureSelector` | Choose features by correlation, statistical test or importance, and check how stable the choice is |
 | `FeaturePipeline` | Learn steps from training data and apply them to new data, in scikit-learn pipelines too |
+| `create_time_features()` | Past values and rolling averages for data over time, without looking ahead |
 | `compare_datasets()`, `summarize_dataset()`, `find_overlap()` | Find columns that changed in new data, and test rows that are also in the training data |
 
 ## Quick start
@@ -67,14 +68,31 @@ print(selector.selected_features)
 
 Methods that change data return a new DataFrame by default. Pass `inplace=True` to change the object and chain calls, as above.
 
-These classes learn from the data you give them. For a test set or new data, use [`FeaturePipeline`](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/pipelines.md) to apply the values learned in training.
+### New data
+
+The classes above learn from all the data you give them. For a test set or new data, use a [`FeaturePipeline`](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/pipelines.md), which applies the values learned in training. You can write one yourself, or start from the suggestions for your data:
+
+```python
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+
+data = df.drop(columns='customer_id')
+train, test = data[:400], data[400:]
+
+pipeline = TargetAnalyzer(train, target_column='churned').suggest_pipeline()
+print(pipeline.steps)  # a list that you can change
+
+model = make_pipeline(pipeline, LogisticRegression(max_iter=1000))
+model.fit(train.drop(columns='churned'), train['churned'])
+print(model.score(test.drop(columns='churned'), test['churned']))
+```
 
 ## Learn more
 
 - **Guides:** [data analysis](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/data-analysis.md), [target analysis](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/target-analysis.md), [statistics](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/statistics.md), [preprocessing](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/preprocessing.md), [feature engineering](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/feature-engineering.md), [feature selection](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/feature-selection.md), [pipelines for new data](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/pipelines.md)
 - **Notebooks:** a [15-minute quickstart](https://github.com/bluelion1999/feature_engineering_tk/blob/master/examples/quickstart.ipynb) and an [in-depth tutorial](https://github.com/bluelion1999/feature_engineering_tk/blob/master/examples/tutorial_indepth.ipynb), both with built-in data
 - **Reference:** [every method](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/api.md)
-- **Releases:** [changelog](https://github.com/bluelion1999/feature_engineering_tk/blob/master/CHANGELOG.md), [upgrading from 2.x](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/upgrading.md#from-2x-to-3x), and the [roadmap](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/roadmap.md)
+- **Releases:** [changelog](https://github.com/bluelion1999/feature_engineering_tk/blob/master/CHANGELOG.md), [upgrading](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/upgrading.md), and the [roadmap](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/roadmap.md)
 
 ## Help and contributing
 

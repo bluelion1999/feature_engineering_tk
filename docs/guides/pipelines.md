@@ -140,7 +140,11 @@ joblib.load('model.joblib').predict(X_test)
 
 Only load files you trust, and load them with the same package versions that saved them. You get a warning if they differ. A `flag` condition written as a `lambda` can't be saved; use a named function or a plain value.
 
+To notice later when new data stops looking like the training data, save a [summary of the training data](data-analysis.md#without-the-training-data) next to the model.
+
 ## From exploring to a pipeline
+
+[`TargetAnalyzer.suggest_pipeline()`](target-analysis.md#from-suggestions-to-a-pipeline) writes a first version for your data. Or try operations yourself, as here.
 
 Try operations with [`FeatureEngineer`](feature-engineering.md) first. `to_pipeline()` returns those you called with `inplace=True` as a pipeline that isn't fitted yet:
 
@@ -242,4 +246,4 @@ There are `Impute`, `IndicateMissing`, `CapOutliers`, `Scale`, `Log`, `Sqrt`, `P
 
 Add an `impute` step after `aggregate`, `log` or `sqrt` if your model can't handle missing values.
 
-Steps that remove rows, such as dropping duplicates, belong in [`DataPreprocessor`](preprocessing.md), before you split the features from the target.
+Steps that remove rows, such as dropping duplicates, belong in [`DataPreprocessor`](preprocessing.md), before you split the features from the target. Create [features from earlier rows](feature-engineering.md#data-that-is-ordered-in-time) before that split too, because no pipeline step looks at other rows of new data.

@@ -25,7 +25,7 @@ df = pd.DataFrame(...)
 
 ## Environment
 
-- `feature-engineering-tk` version: <!-- e.g. 2.4.3 -->
+- `feature-engineering-tk` version: <!-- e.g. 3.5.0, from feature_engineering_tk.__version__ -->
 - pandas version:
 - Python version:
 - OS:

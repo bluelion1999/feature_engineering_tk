@@ -2,47 +2,21 @@
 
 The aim: the safe route from exploring a DataFrame to features for a model. Analysis suggests steps, the steps are leak-safe, and the statistics are checked by simulation.
 
-This is what is planned after 3.4, in order. Plans can change, and nothing here has a date. What has shipped is in the [changelog](../CHANGELOG.md).
+This is what is planned after 3.5. Plans can change, and nothing here has a date. What has shipped is in the [changelog](../CHANGELOG.md).
 
 | Version | Theme | Breaks existing code |
 |---|---|---|
-| [3.5](#35-from-analysis-to-features) | Turn analysis into features | No, but it warns about 4.0 |
 | [4.0](#40-cleaner-defaults) | Fix defaults that surprise people | Yes |
 
-Each version has a **core**, which must be finished before it ships, and **extras**, which move to the next version if they aren't ready. Size compares the work: S is one method or option, M touches several parts, and L is a new area. Bug fixes don't wait: they go into patch releases such as 3.4.1.
+Each version has a **core**, which must be finished before it ships, and **extras**, which move to the next version if they aren't ready. Size compares the work: S is one method or option, M touches several parts, and L is a new area. Bug fixes don't wait: they go into patch releases such as 3.5.1.
 
 The structural changes and their reasons are in the [architecture design](superpowers/specs/2026-12-31-architecture-direction-design.md).
-
-The code below shows the intended use. None of it works yet, and names can change.
-
-## 3.5: from analysis to features
-
-```python
-pipeline = TargetAnalyzer(train, 'churned').suggest_pipeline()  # a FeaturePipeline you can edit
-features = create_time_features(df, time='date', group='store', lags=[1, 7], windows=[7, 28])
-```
-
-| Core | What it does | Size |
-|---|---|---|
-| `suggest_pipeline()` | Turns the output of `suggest_feature_engineering()` into a pipeline to edit and fit. The suggestions are text today, so they first need to name their step and options | L |
-| Time-ordered data | Lags, rolling averages and time since the last event, per group and only from earlier rows | L |
-| Plots in HTML reports | `export_report()` adds the plots that already exist, inside the one file. Reports are first split into calculating and formatting | L |
-| `TargetAnalyzer` from parts | Separate parts instead of mixins, with the same methods. Removes 145 of today's 163 type errors | M |
-| Warnings for 4.0 | A `FutureWarning` with the replacement, for every change below that can be detected | M |
-
-| Extras | What it does | Size |
-|---|---|---|
-| Check suggestions | Keep a suggested step only if it helps a simple model in cross-validation | M |
-
-**Main risk:** time features leak easily. Tests must show that changing a later row never changes an earlier one.
-
-**Done when** code that runs on 3.5 without warnings needs only the 4.0 changes that no warning can detect, and the upgrade guide lists those.
 
 ## 4.0: cleaner defaults
 
 Possible, not certain. It only makes sense if these together are worth one round of changes for users.
 
-Version 3.5 warns about these. The [upgrade guide](upgrading.md#preparing-for-40) says how to prepare.
+Version 3.5 warns about most of these. The [upgrade guide](upgrading.md#preparing-for-40) says how to prepare.
 
 | Today | In 4.0 | Why |
 |---|---|---|

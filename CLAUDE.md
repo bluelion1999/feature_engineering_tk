@@ -43,6 +43,7 @@ python docs/generate_code_map.py               # after adding a module or a shar
 9. **Support Python 3.9** and the minimum versions in `pyproject.toml`.
 10. **Test first**, and see the test fail for the right reason.
 11. **Write everything once.** Look in the code map before adding a helper, and put thresholds in `constants.py`.
+12. **Warn before you change or remove something public** ([how](docs/development/conventions.md#changing-or-removing-something-public)).
 
 ## When you finish a change
 
@@ -54,7 +55,8 @@ python docs/generate_code_map.py               # after adding a module or a shar
 ## Easy to get wrong
 
 - `select_features_auto()` returns `(DataFrame, FeatureSelector)`, and the DataFrame can contain unencoded text columns.
-- `load_transformers()` restores fitted objects but doesn't apply them. Calling an `encode_` or `scale_` method again refits. `FeaturePipeline` is the way to transform new data.
+- `load_transformers()` restores fitted objects but doesn't apply them, and is going away in 4.0. `FeaturePipeline` is the way to transform new data.
 - Group comparisons can report ANOVA, Welch's ANOVA or Kruskal-Wallis as `test_type`.
+- Pushing a `v*` tag publishes to PyPI at once. Always ask first.
 - Close figures in tests with `plt.close(fig)`.
 - Running the notebooks writes files into `examples/`. Run copies elsewhere.

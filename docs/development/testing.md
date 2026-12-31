@@ -29,6 +29,7 @@ Then run `pytest` with that environment's Python.
 | `behavior.py` | Not a test: a list of operations and about 30 kinds of column, which the contract test uses |
 | `test_contract.py` | Every operation leaves its input alone, gives the same result with `inplace=True`, and works with every kind of number |
 | `test_structure.py` | Code, constants and choices are written once |
+| `test_warnings_for_4_0.py` | Everything that 4.0 changes warns, and the suggested code doesn't |
 
 Before changing how something works inside, keep a copy of the current code. Afterwards, compare the results, errors and log messages of all combinations:
 
@@ -39,6 +40,6 @@ python -m tests.behavior ../before
 
 ## Documentation
 
-`test_docs.py` runs every Python example in `README.md` and `docs/guides/`, checks relative links, and checks that `docs/api.md` and the [code map](code-map.md) are current.
+`test_docs.py` runs every Python example in `README.md` and `docs/guides/`, runs both notebooks, checks relative links, and checks that `docs/api.md` and the [code map](code-map.md) are current.
 
 Running the notebooks writes output files next to them. Run copies outside the repository.

@@ -11,7 +11,7 @@ The [code map](code-map.md) shows how the modules depend on each other and which
 | `exceptions.py` | Exceptions, all under `MLToolkitError` |
 | `results.py` | What newer analyses return: objects with `to_frame()` and `to_dict()`. New analyses add a class here instead of returning a dictionary |
 | `statistical_utils.py` | Statistical functions that don't depend on the classes |
-| `comparison.py` | `compare_datasets()` |
+| `comparison.py` | `compare_datasets()`, `find_overlap()`, and the comparison of rows with and without missing values |
 | `data_analysis.py` | `DataAnalyzer`, `quick_analysis()` |
 | `target_analyzer/` | `TargetAnalyzer`, assembled from one mixin per file |
 | `preprocessing.py` | `DataPreprocessor`, with its operation history |

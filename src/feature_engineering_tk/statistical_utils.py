@@ -17,6 +17,8 @@ Key Functions:
     - eta_squared: Calculate eta-squared effect size for ANOVA
     - epsilon_squared: Calculate epsilon-squared effect size for Kruskal-Wallis
     - cramers_v: Calculate Cramér's V effect size for chi-square
+    - cohens_d_ci, eta_squared_ci, cramers_v_ci: Confidence intervals for effect sizes
+    - detectable_effect, detectable_correlation: Smallest effect that a number of rows can find
     - apply_multiple_testing_correction: Apply FDR or Bonferroni correction
     - calculate_mean_ci: Calculate confidence interval for mean
     - calculate_correlation_ci: Calculate CI for correlation
@@ -31,6 +33,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 from scipy.interpolate import CubicSpline
+from scipy.optimize import brentq
 from statsmodels.stats.multitest import multipletests
 from statsmodels.stats.oneway import anova_oneway
 
@@ -48,6 +51,7 @@ from .constants import (
     MIN_GROUP_SIZE,
     MIN_NORMALITY_ROWS,
     PAIR_METHODS,
+    POWER,
     RANDOM_STATE,
     RANGE_POINTS,
     VARIANCE_EXPLAINED_LIMITS,
@@ -1258,3 +1262,190 @@ def bootstrap_ci(data: Union[np.ndarray, pd.Series],
         'confidence_level': confidence,
         'bootstrap_distribution': bootstrap_stats
     }
+
+
+def _noncentrality(distribution: Any, freedoms: Tuple[float, ...], value: float, level: float) -> float:
+    """Return how strong an effect must be for a statistic to stay below value with probability level, or 0."""
+    central, noncentral = distribution
+
+    def excess(strength):
+        return (noncentral.cdf(value, *freedoms, strength) if strength else central.cdf(value, *freedoms)) - level
+
+    if excess(0) <= 0:
+        return 0.0
+    upper = 10.0
+    while excess(upper) > 0:
+        upper *= 2
+    return float(brentq(excess, 0, upper))
+
+
+_F = (stats.f, stats.ncf)
+_CHI2 = (stats.chi2, stats.ncx2)
+
+
+def _interval(name: str, value: float, lower: float, upper: float, confidence: float) -> Dict[str, float]:
+    return {name: float(value), 'ci_lower': float(lower), 'ci_upper': float(upper), 'confidence_level': confidence}
+
+
+def cohens_d_ci(group1: Union[np.ndarray, pd.Series], group2: Union[np.ndarray, pd.Series],
+                confidence: float = CONFIDENCE_LEVEL) -> Dict[str, float]:
+    """
+    Calculate a confidence interval for Cohen's d.
+
+    Uses the large-sample formula of Hedges and Olkin (1985). Like Cohen's d itself,
+    it assumes that both groups have a similar variance.
+
+    Args:
+        group1: First group data
+        group2: Second group data
+        confidence: Confidence level (default 0.95)
+
+    Returns:
+        Dictionary with cohens_d, ci_lower, ci_upper and confidence_level. NaN if undefined
+
+    Example:
+        >>> result = cohens_d_ci(treated, control)
+        >>> print(f"{result['cohens_d']:.2f} [{result['ci_lower']:.2f}, {result['ci_upper']:.2f}]")
+    """
+    sizes = [len(_known_numbers(group)) for group in (group1, group2)]
+    if min(sizes) < 2:
+        return _interval('cohens_d', np.nan, np.nan, np.nan, confidence)
+    d = cohens_d(group1, group2)['cohens_d']
+    error = np.sqrt(1 / sizes[0] + 1 / sizes[1] + d ** 2 / (2 * sum(sizes)))
+    margin = stats.norm.ppf((1 + confidence) / 2) * error
+    return _interval('cohens_d', d, d - margin, d + margin, confidence)
+
+
+def eta_squared_ci(groups: List[Union[np.ndarray, pd.Series]], confidence: float = CONFIDENCE_LEVEL) -> Dict[str, float]:
+    """
+    Calculate a confidence interval for eta-squared, from the noncentral F distribution.
+
+    Eta-squared is never negative, and in small samples it is above 0 even for noise.
+    If the interval starts at 0, the groups may not differ at all. Assumes similar
+    variances, as ANOVA does.
+
+    Args:
+        groups: List of arrays/series, one per group. NaN values are ignored.
+        confidence: Confidence level (default 0.95)
+
+    Returns:
+        Dictionary with eta_squared, ci_lower, ci_upper and confidence_level. NaN if undefined
+
+    Example:
+        >>> eta_squared_ci([basic, plus, pro])['ci_lower']
+    """
+    values = [_known_numbers(group).astype(float) for group in groups]
+    values = [group for group in values if len(group)]
+    rows = sum(map(len, values))
+    between, within = len(values) - 1, rows - len(values)
+    eta = eta_squared(values)['eta_squared'] if between > 0 and within > 0 else np.nan
+    if np.isnan(eta):
+        return _interval('eta_squared', np.nan, np.nan, np.nan, confidence)
+    if all(_is_constant(group) or len(group) == 1 for group in values):  # the groups explain everything
+        return _interval('eta_squared', 1.0, 1.0, 1.0, confidence)
+    f = eta / between / ((1 - eta) / within)
+    strengths = [_noncentrality(_F, (between, within), f, level) for level in ((1 + confidence) / 2, (1 - confidence) / 2)]
+    return _interval('eta_squared', eta, *(strength / (strength + rows) for strength in strengths), confidence)
+
+
+def cramers_v_ci(contingency_table: Union[np.ndarray, pd.DataFrame],
+                 confidence: float = CONFIDENCE_LEVEL) -> Dict[str, float]:
+    """
+    Calculate a confidence interval for Cramer's V, from the noncentral chi-square distribution.
+
+    If the interval starts at 0, there may be no association at all. V is calculated
+    without Yates' correction, so for 2x2 tables it can differ from cramers_v().
+
+    Args:
+        contingency_table: Contingency table (2D array or DataFrame)
+        confidence: Confidence level (default 0.95)
+
+    Returns:
+        Dictionary with cramers_v, ci_lower, ci_upper and confidence_level. NaN if undefined
+
+    Example:
+        >>> cramers_v_ci(pd.crosstab(df['plan'], df['churned']))
+    """
+    table = np.asarray(contingency_table, dtype=float)
+    if table.ndim != 2:
+        raise ValueError("Contingency table must be 2-dimensional")
+    table = table[table.sum(axis=1) > 0][:, table.sum(axis=0) > 0]
+    if min(table.shape) < 2:
+        return _interval('cramers_v', np.nan, np.nan, np.nan, confidence)
+    chi2, _, freedom, _ = stats.chi2_contingency(table, correction=False)
+    scale = table.sum() * (min(table.shape) - 1)
+    strengths = [_noncentrality(_CHI2, (freedom,), chi2, level) for level in ((1 + confidence) / 2, (1 - confidence) / 2)]
+    return _interval('cramers_v', np.sqrt(chi2 / scale), *(min(np.sqrt(value / scale), 1.0) for value in strengths), confidence)
+
+
+def _check_share(name: str, value: float) -> None:
+    if not 0 < value < 1:
+        raise ValidationError(f"{name} must be between 0 and 1, got {value!r}")
+
+
+def detectable_effect(group_sizes: Sequence[int], power: float = POWER, alpha: float = ALPHA) -> Dict[str, Any]:
+    """
+    Find the smallest difference between group means that your number of rows would probably find.
+
+    A result that isn't significant doesn't show that there is no difference. It only
+    makes differences larger than this one unlikely.
+
+    Args:
+        group_sizes: Number of rows in each group
+        power: Chance of finding the difference (default 0.8)
+        alpha: Significance level
+
+    Returns:
+        Dictionary containing:
+        - eta_squared: The share of variance that the groups would have to explain
+        - cohens_d: For two groups, the difference in standard deviations. Otherwise None
+        - interpretation: The size in words, from Cohen's d for two groups and else from eta-squared
+
+    Raises:
+        InsufficientDataError: If there are fewer than two groups, or not more rows than groups
+        ValidationError: If a group is empty, or power or alpha is not between 0 and 1
+
+    Example:
+        >>> detectable_effect([40, 60])['cohens_d']  # about 0.58
+    """
+    sizes = [int(size) for size in group_sizes]
+    _check_share('power', power)
+    _check_share('alpha', alpha)
+    if len(sizes) < 2:
+        raise InsufficientDataError('comparing groups', required=2, actual=len(sizes))
+    if min(sizes) < 1:
+        raise ValidationError("Every group needs at least one row")
+    freedoms = len(sizes) - 1, sum(sizes) - len(sizes)
+    if freedoms[1] < 1:
+        raise InsufficientDataError('comparing groups', required=len(sizes) + 1, actual=sum(sizes))
+    strength = _noncentrality(_F, freedoms, stats.f.ppf(1 - alpha, *freedoms), 1 - power)
+    eta = strength / (strength + sum(sizes))
+    d = float(np.sqrt(strength * (1 / sizes[0] + 1 / sizes[1]))) if len(sizes) == 2 else None
+    name = effect_size_name(eta, VARIANCE_EXPLAINED_LIMITS) if d is None else effect_size_name(d, COHENS_D_LIMITS)
+    return {'eta_squared': float(eta), 'cohens_d': d, 'interpretation': name}
+
+
+def detectable_correlation(n: int, power: float = POWER, alpha: float = ALPHA) -> float:
+    """
+    Find the smallest Pearson correlation that your number of rows would probably find.
+
+    Args:
+        n: Number of rows
+        power: Chance of finding the correlation (default 0.8)
+        alpha: Significance level
+
+    Returns:
+        The correlation, from 0 to 1
+
+    Raises:
+        InsufficientDataError: If there are fewer than 4 rows
+        ValidationError: If power or alpha is not between 0 and 1
+
+    Example:
+        >>> detectable_correlation(100)  # about 0.28
+    """
+    _check_share('power', power)
+    _check_share('alpha', alpha)
+    if n < 4:
+        raise InsufficientDataError('finding a correlation', required=4, actual=n)
+    return float(np.tanh((stats.norm.ppf(1 - alpha / 2) + stats.norm.ppf(power)) / np.sqrt(n - 3)))

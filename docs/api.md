@@ -13,6 +13,7 @@ Create it with `DataAnalyzer(df)`.
 - **`get_dataframe()`**: Return a copy of the current DataFrame.
 - **`get_basic_info()`**: Get basic information about the dataframe.
 - **`get_missing_summary()`**: Get summary of missing values.
+- **`analyze_missing_patterns(columns=None, alpha=0.05)`**: Find out whether values are missing more often in some rows than in others.
 - **`get_numeric_summary(percentiles=None)`**: Get summary statistics for numeric columns.
 - **`get_categorical_summary(max_unique=50)`**: Get summary for categorical columns.
 - **`detect_outliers_iqr(columns=None, multiplier=1.5)`**: Detect outliers using IQR method.
@@ -125,6 +126,7 @@ Create it with `FeatureSelector(df, target_column=None)`.
 - **`select_by_statistical_test(k=10, task='classification', score_func=None, exclude_columns=None)`**: Select features using statistical tests.
 - **`select_by_importance(k=10, task='classification', n_estimators=100, random_state=42, exclude_columns=None, include_categorical=False)`**: Select features using random forest feature importance.
 - **`select_by_permutation(k=10, task='classification', n_estimators=100, random_state=42, exclude_columns=None, include_categorical=False, groups=None, folds=5, n_repeats=5)`**: Select features by how much worse a random forest predicts without them.
+- **`check_stability(method='importance', k=10, n_samples=20, random_state=42, **options)`**: Find out how much a selection depends on which rows happen to be in the data.
 - **`select_by_missing_values(threshold=0.5, exclude_columns=None)`**: Select features with missing values below threshold.
 - **`get_feature_importance_df(sort=True)`**: Get a dataframe of feature scores from the last selection method.
 - **`apply_selection(selected_features=None, keep_target=True)`**: Return a copy of the dataframe with only the selected features.
@@ -377,6 +379,7 @@ Options:
 
 - **`quick_analysis(df)`**: Perform a quick comprehensive analysis of a dataframe.
 - **`compare_datasets(reference, new, columns=None, alpha=0.05)`**: Find the columns that changed between two datasets, such as training data and new data.
+- **`find_overlap(train, test, by=None)`**: Find test rows that are also in the training data, which make a model look better than it is.
 - **`select_features_auto(df, target_column, task='classification', max_features=20, variance_threshold=0.0, correlation_threshold=0.9, include_categorical=True)`**: Automatically select features using a 3-step pipeline: variance thresholding, correlation filtering, and importance-based selection.
 
 ## DatasetComparison
@@ -408,6 +411,7 @@ Attributes:
 - `pvalue`: Its p-value
 - `effect_size`: Eta-squared, or epsilon-squared for the Kruskal-Wallis test
 - `effect_interpretation`: The effect size in words
+- `detectable_effect`: The smallest effect size that this number of rows finds with 80% probability. Without a significant result, only larger effects are unlikely. Approximate for Kruskal-Wallis
 - `assumptions_met`: Whether every group is large, looks normal, and has a similar variance
 - `warnings`: What to be careful about
 - `groups`: Rows, mean, median and standard deviation of each group
@@ -415,6 +419,47 @@ Attributes:
 - `pairs`: One row per pair of groups, as from statistical_utils.compare_pairs()
 
 - **`to_frame()`**: Get the comparison of every pair of groups.
+- **`to_dict()`**: Get everything as plain Python values, for example for JSON.
+
+## MissingPatterns
+
+Whether values are missing more often in some rows than in others.
+
+Attributes:
+
+- `table`: One row per pair of columns, as described in DataAnalyzer.analyze_missing_patterns()
+- `skipped`: Columns with too few missing or known values to compare
+
+- **`to_frame()`**: Get every pair of columns.
+- **`to_dict()`**: Get everything as plain Python values, for example for JSON.
+
+## Overlap
+
+Test rows that are also in the training data.
+
+Attributes:
+
+- `by`: The columns that identify a row, or None if whole rows were compared
+- `count`: Number of test rows found
+- `share`: Their share of the test rows
+- `mask`: True for each test row that was found, with the index of the test data
+- `rows`: The test rows that were found
+
+- **`to_frame()`**: Get the test rows that are also in the training data.
+- **`to_dict()`**: Get everything as plain Python values, for example for JSON.
+
+## SelectionStability
+
+How often each feature is selected if the data is a little different.
+
+Attributes:
+
+- `method`: The selection method
+- `k`: Number of features selected each time
+- `n_samples`: How many random samples were drawn
+- `table`: One row per feature: 'feature' and 'selected', the share of samples that selected it
+
+- **`to_frame()`**: Get how often each feature was selected.
 - **`to_dict()`**: Get everything as plain Python values, for example for JSON.
 
 ## statistical_utils
@@ -434,3 +479,8 @@ Attributes:
 - **`calculate_mean_ci(data, confidence=0.95)`**: Calculate confidence interval for the mean using t-distribution.
 - **`calculate_correlation_ci(r, n, confidence=0.95, method='pearson')`**: Calculate confidence interval for a correlation using Fisher Z-transformation.
 - **`bootstrap_ci(data, statistic_func, n_bootstrap=1000, confidence=0.95, random_state=None)`**: Calculate bootstrap confidence interval for any statistic.
+- **`cohens_d_ci(group1, group2, confidence=0.95)`**: Calculate a confidence interval for Cohen's d.
+- **`eta_squared_ci(groups, confidence=0.95)`**: Calculate a confidence interval for eta-squared, from the noncentral F distribution.
+- **`cramers_v_ci(contingency_table, confidence=0.95)`**: Calculate a confidence interval for Cramer's V, from the noncentral chi-square distribution.
+- **`detectable_effect(group_sizes, power=0.8, alpha=0.05)`**: Find the smallest difference between group means that your number of rows would probably find.
+- **`detectable_correlation(n, power=0.8, alpha=0.05)`**: Find the smallest Pearson correlation that your number of rows would probably find.

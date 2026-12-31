@@ -13,8 +13,9 @@ TRANSFORMERS = [transformers.Impute, transformers.IndicateMissing, transformers.
                 transformers.GroupRare, transformers.TargetEncode, transformers.FrequencyEncode, transformers.Aggregate, transformers.Drop]
 CLASSES = [toolkit.DataAnalyzer, toolkit.TargetAnalyzer, toolkit.DataPreprocessor,
            toolkit.FeatureEngineer, toolkit.FeatureSelector, toolkit.FeaturePipeline, *TRANSFORMERS]
-RESULTS = [results.DatasetComparison, results.GroupComparison]
-FUNCTIONS = [toolkit.quick_analysis, toolkit.compare_datasets, toolkit.select_features_auto]
+RESULTS = [results.DatasetComparison, results.GroupComparison, results.MissingPatterns, results.Overlap,
+           results.SelectionStability]
+FUNCTIONS = [toolkit.quick_analysis, toolkit.compare_datasets, toolkit.find_overlap, toolkit.select_features_auto]
 
 HEADER = """# API reference
 

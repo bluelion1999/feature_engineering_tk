@@ -57,5 +57,6 @@ final = selector.apply_selection()  # last selection, plus the target
 - **Forest importance overrates columns with many different values.** In a test with a weak yes/no feature and pure noise, it ranked noise first in 20 of 20 runs. `select_by_permutation()` measures how much worse predictions for held-out rows become when a column is shuffled, so noise scores about 0. It is slower.
 - **Copies share their permutation importance,** and can all look useless. Remove them first with `select_by_correlation()`.
 - **Several rows per customer?** Pass `groups='customer_id'` to `select_by_permutation()`. Otherwise it can reward columns that only recognize the customer.
+- **Would other rows give the same features?** `selector.check_stability('importance', k=10)` repeats the selection on random halves of the rows and returns how often each feature is chosen. Trust those near 1.0. Similar features can replace each other, which lowers both.
 - **Variance depends on units.** A threshold above 0 can drop useful features measured on a small scale.
 - **Missing data:** rows without a target are ignored, and missing numeric values are filled with the median, for scoring only.

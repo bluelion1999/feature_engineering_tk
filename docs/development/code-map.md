@@ -10,10 +10,11 @@ A module only imports from layers below its own.
 
 | Layer | Modules |
 |---|---|
-| 8 | `pipeline` |
-| 7 | `_pipeline_steps`, `target_analyzer/__init__` |
-| 6 | `preprocessing`, `target_analyzer/core`, `target_analyzer/quality` |
-| 5 | `comparison`, `data_analysis`, `feature_engineering`, `feature_selection`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
+| 9 | `pipeline` |
+| 8 | `_pipeline_steps`, `target_analyzer/__init__` |
+| 7 | `preprocessing`, `target_analyzer/core`, `target_analyzer/quality` |
+| 6 | `data_analysis` |
+| 5 | `comparison`, `feature_engineering`, `feature_selection`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
 | 4 | `base`, `results`, `statistical_utils`, `target_analyzer/reporting`, `target_analyzer/visualization`, `transformers` |
 | 3 | `_operations`, `utils` |
 | 2 | `_columns` |
@@ -33,10 +34,13 @@ graph TD
     comparison --> results
     comparison --> statistical_utils
     data_analysis --> _operations
+    data_analysis --> comparison
+    data_analysis --> results
     feature_engineering --> _encoders
     feature_engineering --> _operations
     feature_engineering --> transformers
     feature_selection --> _operations
+    feature_selection --> results
     pipeline --> _pipeline_steps
     pipeline --> transformers
     preprocessing --> _operations
@@ -76,6 +80,7 @@ Look here before writing a helper.
 | `require_unique_names()` | `utils` | `comparison`, `transformers` |
 | `require_finite()` | `utils` | `feature_engineering`, `feature_selection`, `target_analyzer/statistical`, `transformers` |
 | `require_single_values()` | `utils` | `feature_engineering`, `transformers` |
+| `check_whole_number()` | `utils` | `_pipeline_steps`, `feature_selection`, `transformers` |
 | `require_list()` | `utils` | `feature_engineering`, `preprocessing`, `transformers` |
 | `effect_size_name()` | `utils` | `comparison`, `statistical_utils`, `target_analyzer/statistical` |
 | `validate_columns()` | `utils` | `comparison`, `data_analysis`, `feature_engineering`, `preprocessing`, `target_analyzer/statistical`, `target_analyzer/visualization` |
@@ -92,3 +97,4 @@ Look here before writing a helper.
 | `assign_folds()` | `_operations` | `feature_selection`, `transformers` |
 | `_shapiro()` | `statistical_utils` | `target_analyzer/core`, `target_analyzer/statistical` |
 | `apply_multiple_testing_correction()` | `statistical_utils` | `comparison`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
+| `detectable_effect()` | `statistical_utils` | `results`, `target_analyzer/statistical` |

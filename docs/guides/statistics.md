@@ -85,15 +85,37 @@ statistical_utils.calculate_correlation_ci(r=0.5, n=100, method='spearman')
 statistical_utils.bootstrap_ci(df['x'], np.median, n_bootstrap=1000, random_state=42)
 ```
 
+Effect sizes have intervals too:
+
+```python
+a, b = df['x'][:150], df['x'][150:]
+
+statistical_utils.cohens_d_ci(a, b)
+statistical_utils.eta_squared_ci([a, b])
+statistical_utils.cramers_v_ci(pd.crosstab(df['group'], df['target']))
+```
+
+The first two assume similar variances. An interval for eta-squared or Cramér's V that starts at 0 means that there may be no effect at all.
+
 `analyze_feature_correlations(include_ci=True)` adds intervals for regression targets.
+
+## Not significant is not "no effect"
+
+With few rows, even large effects go unnoticed. These functions return the smallest effect that your number of rows would find with 80% probability:
+
+```python
+statistical_utils.detectable_effect([40, 60])['cohens_d']  # 0.58: only larger differences are unlikely
+statistical_utils.detectable_effect([30, 30, 30])['eta_squared']
+statistical_utils.detectable_correlation(100)
+```
+
+`compare_groups()` reports it as `detectable_effect`.
 
 ## Using the tests directly
 
 Each function returns a dictionary, except where noted. They are all listed in the [API reference](../api.md#statistical_utils).
 
 ```python
-a, b = df['x'][:150], df['x'][150:]
-
 statistical_utils.check_normality(a)['is_normal']
 statistical_utils.check_homogeneity_of_variance([a, b])['equal_variances']
 statistical_utils.welch_anova([a, b])['pvalue']

@@ -22,6 +22,11 @@
 | Have p-values from `TargetAnalyzer` for regression data with repeated index labels (3.1.2 and earlier) | Run the analysis again, because they were far too small |
 | Pass predictions with another index to `analyze_residuals()` or `plot_residuals()` (3.1.2 and earlier) | Pass an array in row order, or give them the index of the data |
 | Pass a misspelled `task`, `method` or `plot_type`, or a negative `k` (3.1.2 and earlier) | Correct it, because it now raises `InvalidMethodError` or `ValidationError` |
+| Selected features by VIF next to a column of very large numbers, such as timestamps (3.2.0 and earlier) | Run `calculate_vif()` again, because related columns could look unrelated |
+| Pass 0 and 1 as the condition of `filter_rows()` (3.2.0 and earlier) | Pass `True` and `False`, because it now raises `TypeError` |
+| One-hot encode into a column name that already exists (3.2.0 and earlier) | Rename that column or pass another `prefix`, because it now raises `ValidationError` |
+| Test for `pd.NA` in a function for `create_flag_features()` or the `flag` step (3.2.0 and earlier) | Use `pd.isna()`, because missing values are now passed as `NaN` |
+| Saved label encoders of dates (3.2.0 and earlier) | Fit and save them again, so that they accept the dates they were fitted on |
 | Rely on `convert_dtypes()`, `create_datetime_features()` or `create_aggregations()` skipping what fails (3.1.0 and earlier) | Catch `ValidationError`, or fix the input |
 
 VIF values change, because they are now computed with an intercept. Earlier values were wrong for most data.

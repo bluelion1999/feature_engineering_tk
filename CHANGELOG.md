@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.1] - 2026-12-31
+
+A bugfix release. Some fixes change results, or raise an error for calls that used to run:
+
+- `calculate_vif()` can report much higher values if a table also has a column of very large numbers.
+- Corrected p-values can become smaller if the data has constant text features and a class target.
+- `encode_categorical_onehot()` and `filter_rows()` raise an error for input that used to give a wrong result.
+
+The [upgrade guide](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/upgrading.md) lists what to do.
+
 ### Fixed
 
 - **Plots failed on infinite values:** `plot_distributions()`, `plot_target_distribution()` and histograms from `plot_feature_by_class()`. All distribution, scatter and residual plots now leave such rows out, with a warning.

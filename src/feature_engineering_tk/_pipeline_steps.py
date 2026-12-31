@@ -16,6 +16,7 @@ from typing import Any, Dict, List, NamedTuple, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
 
+from ._columns import is_category, is_date, is_numeric, require_floats
 from ._operations import (
     DATETIME_PARTS,
     SCALERS,
@@ -60,7 +61,7 @@ logger = logging.getLogger(__name__)
 COLUMN_GROUPS = {
     'numeric': get_numeric_columns,
     'text': get_string_columns,
-    'datetime': lambda X: [column for column in X.columns if pd.api.types.is_datetime64_any_dtype(X[column])],
+    'datetime': lambda X: [column for column in X.columns if is_date(X[column])],
     'all': lambda X: list(X.columns),
 }
 
@@ -73,26 +74,10 @@ class Changes(NamedTuple):
     removed: List[str] = []
 
 
-def _floats(X: pd.DataFrame, column: str) -> pd.Series:
-    """Return a numeric column as floats, with missing values as NaN."""
-    values = X[column]
-    if values.isna().all():  # pandas gives a column of None the object dtype
-        return pd.Series(np.nan, index=X.index, dtype=float)
-    if pd.api.types.is_object_dtype(values):
-        # True and False become objects as soon as one of them is missing
-        values = pd.Series([np.nan if pd.isna(value) else float(value) if isinstance(value, (bool, np.bool_)) else value
-                            for value in values], index=X.index)
-    if not pd.api.types.is_numeric_dtype(values) or pd.api.types.is_complex_dtype(values):
-        raise DataTypeError(column, 'numeric', str(X[column].dtype))
-    if pd.api.types.is_extension_array_dtype(values):
-        return pd.Series(values.to_numpy(dtype=float, na_value=np.nan), index=X.index)
-    return values.astype(float)
-
-
 def _known_floats(X: pd.DataFrame, column: str) -> pd.Series:
     """Return a numeric column as floats, requiring values that can be learned from."""
     _require_values(X, column)
-    values = _floats(X, column)
+    values = require_floats(X[column])
     _require_finite(values, column)
     return values
 
@@ -207,7 +192,7 @@ class Impute(Step):
     def fit(self, X):
         self.values, self.dtypes = {}, {}
         for column in self.columns:
-            numeric = pd.api.types.is_numeric_dtype(X[column])
+            numeric = is_numeric(X[column])
             if self.strategy == 'fill_value':
                 value = self.fill_value
                 if numeric and not isinstance(value, Number):
@@ -225,7 +210,7 @@ class Impute(Step):
         replaced = {}
         for column, value in self.values.items():
             if self.dtypes[column] is float:
-                replaced[column] = _floats(X, column).fillna(float(value))
+                replaced[column] = require_floats(X[column]).fillna(float(value))
             elif X[column].isna().all():
                 # An all-missing column has lost its training dtype
                 replaced[column] = pd.Series([value] * len(X), index=X.index, dtype=self.dtypes[column])
@@ -236,7 +221,7 @@ class Impute(Step):
     @classmethod
     def _filled_dtype(cls, values: pd.Series, value: Any) -> Any:
         filled = cls._fill(values, value)
-        if isinstance(filled.dtype, pd.CategoricalDtype) and value not in filled.cat.categories:
+        if is_category(filled) and value not in filled.cat.categories:
             filled = filled.cat.add_categories([value])  # nothing was missing in training
         return filled.dtype
 
@@ -245,9 +230,9 @@ class Impute(Step):
         missing = values.isna()
         if not missing.any():
             return values
-        if pd.api.types.is_numeric_dtype(values) and not isinstance(value, (Number, np.bool_)):
+        if is_numeric(values) and not isinstance(value, (Number, np.bool_)):
             raise DataTypeError(values.name, 'the same type as in training', str(values.dtype))
-        if isinstance(values.dtype, pd.CategoricalDtype) and value not in values.cat.categories:
+        if is_category(values) and value not in values.cat.categories:
             values = values.cat.add_categories([value])
         values = values.copy()
         values[missing] = value
@@ -277,7 +262,7 @@ class CapOutliers(Step):
         for column in self.columns:
             if self.method == 'iqr':
                 _require_values(X, column)
-                values = _floats(X, column)  # quartiles can cope with a few infinite values
+                values = require_floats(X[column])  # quartiles can cope with a few infinite values
                 low, high, spread = iqr_limits(values, self.multiplier)
                 if not np.isfinite(spread):
                     _require_finite(values, column)
@@ -290,7 +275,7 @@ class CapOutliers(Step):
                 self.limits[column] = (-np.inf, np.inf)
 
     def apply(self, X):
-        return Changes(replaced={column: _floats(X, column).clip(*limits) for column, limits in self.limits.items()})
+        return Changes(replaced={column: require_floats(X[column]).clip(*limits) for column, limits in self.limits.items()})
 
 
 class OneHot(Step):
@@ -449,7 +434,7 @@ class Select(Step):
 
     @staticmethod
     def _detect_task(target: pd.Series) -> str:
-        if not pd.api.types.is_numeric_dtype(target) or pd.api.types.is_bool_dtype(target):
+        if not is_numeric(target, booleans=False):
             return 'classification'
         is_code = target.nunique() <= MAX_NUMERIC_CLASSES and (target % 1 == 0).all()
         return 'classification' if is_code else 'regression'
@@ -565,7 +550,7 @@ class TargetEncode(Step):
         """Return the target as numbers: itself, 0 and 1 for two classes, or a column per class."""
         target = _checked_target(X, y, 'target_encode')
 
-        numeric = pd.api.types.is_numeric_dtype(target) and not pd.api.types.is_bool_dtype(target)
+        numeric = is_numeric(target, booleans=False)
         if self.task == 'regression' and not numeric:
             raise ValidationError(f"task='regression' needs a target of numbers, got {target.dtype}")
         self.classes = None
@@ -599,7 +584,7 @@ class Scale(Step):
         self.scaler = SCALERS[self.method]().fit(values)
 
     def apply(self, X):
-        columns = {column: _floats(X, column) for column in self.columns}
+        columns = {column: require_floats(X[column]) for column in self.columns}
         for column, numbers in columns.items():
             _require_finite(numbers, column)
         values = np.column_stack(list(columns.values()))
@@ -617,7 +602,7 @@ class Log(Step):
     def apply(self, X):
         new = {}
         for column, offset in self.offsets.items():
-            values = _floats(X, column) + offset
+            values = require_floats(X[column]) + offset
             new[f"{column}_log"] = np.log(_drop_invalid(values, values <= 0, column, 'log'))
         return Changes(new=new)
 
@@ -631,7 +616,7 @@ class Sqrt(Step):
     def apply(self, X):
         new = {}
         for column in self.columns:
-            values = _floats(X, column)
+            values = require_floats(X[column])
             new[f"{column}_sqrt"] = np.sqrt(_drop_invalid(values, values < 0, column, 'sqrt'))
         return Changes(new=new)
 
@@ -680,7 +665,7 @@ class Bin(Step):
     def apply(self, X):
         new = {}
         for column, edges in self.edges.items():
-            values = _floats(X, column)
+            values = require_floats(X[column])
             if self.counted:
                 # The outer bins are open, so new extremes still belong to them
                 codes = np.searchsorted(edges[1:-1], values, side='left').astype(float)
@@ -732,7 +717,7 @@ def _check_not_inputs(created: List[Any], columns: List[str]) -> None:
 
 def _new_from_engineer(X: pd.DataFrame, columns: List[str], method: str, *args, **kwargs) -> Changes:
     """Create columns with a FeatureEngineer method that doesn't learn from the data."""
-    numbers = pd.DataFrame({column: _floats(X, column) for column in columns}, index=X.index)
+    numbers = pd.DataFrame({column: require_floats(X[column]) for column in columns}, index=X.index)
     result = getattr(FeatureEngineer(numbers), method)(*args, **kwargs)
     return Changes(new={name: result[name] for name in result.columns if name not in columns})
 
@@ -803,11 +788,11 @@ class Datetime(Step):
         return Changes(new=new, replaced=replaced)
 
     def _dates(self, values: pd.Series) -> pd.Series:
-        if pd.api.types.is_datetime64_any_dtype(values):
+        if is_date(values):
             return values
         if values.isna().all():
             return pd.Series(pd.NaT, index=values.index, dtype='datetime64[ns]')
-        if pd.api.types.is_numeric_dtype(values):
+        if is_numeric(values):
             raise DataTypeError(values.name, 'dates', str(values.dtype))
         try:
             return pd.to_datetime(values, format=self.format)

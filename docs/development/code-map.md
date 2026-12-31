@@ -10,17 +10,18 @@ A module only imports from layers below its own.
 
 | Layer | Modules |
 |---|---|
-| 7 | `pipeline` |
-| 6 | `_pipeline_steps`, `target_analyzer/__init__` |
-| 5 | `preprocessing`, `target_analyzer/core`, `target_analyzer/quality` |
-| 4 | `data_analysis`, `feature_engineering`, `feature_selection`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
-| 3 | `_operations`, `base`, `statistical_utils`, `target_analyzer/reporting`, `target_analyzer/visualization` |
-| 2 | `utils` |
-| 1 | `_encoders`, `constants`, `exceptions` |
+| 8 | `pipeline` |
+| 7 | `_pipeline_steps`, `target_analyzer/__init__` |
+| 6 | `preprocessing`, `target_analyzer/core`, `target_analyzer/quality` |
+| 5 | `data_analysis`, `feature_engineering`, `feature_selection`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
+| 4 | `base`, `statistical_utils`, `target_analyzer/reporting`, `target_analyzer/visualization` |
+| 3 | `_encoders`, `_operations`, `utils` |
+| 2 | `_columns` |
+| 1 | `constants`, `exceptions` |
 
 ## Dependencies
 
-Almost every module uses `base`, `constants`, `exceptions` and `utils`, so their arrows are left out.
+Almost every module uses `_columns`, `base`, `constants`, `exceptions` and `utils`, so their arrows are left out.
 
 ```mermaid
 graph TD
@@ -44,6 +45,20 @@ Look here before writing a helper.
 
 | Function | Defined in | Used by |
 |---|---|---|
+| `is_numeric()` | `_columns` | `_pipeline_steps`, `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/core`, `target_analyzer/statistical`, `target_analyzer/visualization`, `utils` |
+| `is_integer()` | `_columns` | `data_analysis`, `feature_engineering`, `preprocessing` |
+| `is_complex()` | `_columns` | `data_analysis`, `target_analyzer/statistical` |
+| `is_boolean()` | `_columns` | `data_analysis`, `feature_engineering`, `preprocessing` |
+| `is_date()` | `_columns` | `_pipeline_steps`, `data_analysis`, `feature_engineering`, `target_analyzer/statistical` |
+| `is_object()` | `_columns` | `preprocessing`, `target_analyzer/visualization` |
+| `is_category()` | `_columns` | `_pipeline_steps`, `data_analysis`, `preprocessing`, `utils` |
+| `is_extension()` | `_columns` | `feature_engineering`, `preprocessing`, `target_analyzer/visualization` |
+| `value_kind()` | `_columns` | `_encoders`, `data_analysis`, `preprocessing`, `target_analyzer/visualization` |
+| `countable()` | `_columns` | `data_analysis`, `preprocessing`, `target_analyzer/quality`, `target_analyzer/statistical`, `target_analyzer/suggestions`, `utils` |
+| `is_infinite()` | `_columns` | `_operations`, `data_analysis`, `preprocessing`, `target_analyzer/statistical`, `utils` |
+| `without_infinite()` | `_columns` | `data_analysis`, `target_analyzer/visualization` |
+| `to_floats()` | `_columns` | `_operations`, `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/statistical`, `target_analyzer/suggestions`, `target_analyzer/visualization` |
+| `with_fractions()` | `_columns` | `feature_engineering`, `preprocessing` |
 | `require_finite()` | `utils` | `_pipeline_steps`, `feature_engineering`, `feature_selection` |
 | `require_single_values()` | `utils` | `_pipeline_steps`, `feature_engineering`, `preprocessing` |
 | `require_list()` | `utils` | `_pipeline_steps`, `feature_engineering`, `preprocessing` |
@@ -55,10 +70,6 @@ Look here before writing a helper.
 | `get_feature_columns()` | `utils` | `feature_selection`, `target_analyzer/quality`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
 | `encode_categories()` | `utils` | `feature_selection`, `target_analyzer/statistical` |
 | `to_json_types()` | `utils` | `preprocessing`, `target_analyzer/reporting` |
-| `countable()` | `utils` | `data_analysis`, `preprocessing`, `target_analyzer/quality`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
-| `is_infinite()` | `utils` | `_operations`, `data_analysis`, `target_analyzer/statistical` |
-| `without_infinite()` | `utils` | `data_analysis`, `target_analyzer/visualization` |
-| `value_kind()` | `utils` | `data_analysis`, `preprocessing`, `target_analyzer/visualization` |
 | `iqr_limits()` | `_operations` | `_pipeline_steps`, `data_analysis`, `preprocessing` |
 | `zscore_limits()` | `_operations` | `_pipeline_steps`, `preprocessing` |
 | `log_offset()` | `_operations` | `_pipeline_steps`, `feature_engineering` |

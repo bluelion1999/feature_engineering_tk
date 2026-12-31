@@ -11,8 +11,8 @@ import numpy as np
 import pandas as pd
 from sklearn.preprocessing import MinMaxScaler, RobustScaler, StandardScaler
 
+from ._columns import is_infinite, to_floats
 from .constants import IQR_MULTIPLIER, ZSCORE_THRESHOLD
-from .utils import is_infinite
 
 SCALERS = {'standard': StandardScaler, 'minmax': MinMaxScaler, 'robust': RobustScaler}
 
@@ -49,8 +49,8 @@ def datetime_features(dates: pd.Series, column: Any, parts: List[str], cyclical:
     for part in parts:
         values = DATETIME_PARTS[part](dates)
         if cyclical and part in DATETIME_PERIODS:
-            numbers = values.astype('Float64').to_numpy(dtype=float, na_value=np.nan)
-            angles = pd.Series(2 * np.pi * numbers / DATETIME_PERIODS[part], index=dates.index)
+            numbers = to_floats(values)
+            angles = 2 * np.pi * numbers / DATETIME_PERIODS[part]
             result[f"{column}_{part}_sin"], result[f"{column}_{part}_cos"] = np.sin(angles), np.cos(angles)
         else:
             result[f"{column}_{part}"] = values

@@ -7,6 +7,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
+from ._columns import is_boolean, is_date, is_extension, is_integer, with_fractions
 from ._encoders import (
     ObjectOrdinalEncoder,
     TextLabelEncoder,
@@ -41,19 +42,19 @@ def _without_overflow(df: pd.DataFrame, columns: List[str]) -> List[pd.Series]:
     as 64-bit integers if their product fits, and as floats if it doesn't. List a
     column more than once to allow for its powers.
     """
-    is_integer = [pd.api.types.is_integer_dtype(df[col]) for col in columns]
+    whole = [is_integer(df[col]) for col in columns]
     largest = 1
-    for col, integer in zip(columns, is_integer):
+    for col, integer in zip(columns, whole):
         if integer:
             values = df[col].dropna()
             largest *= max(abs(int(values.min())), abs(int(values.max())), 1) if len(values) else 1
     dtype = 'int64' if largest <= np.iinfo('int64').max else 'float64'
 
     widened = []
-    for col, integer in zip(columns, is_integer):
+    for col, integer in zip(columns, whole):
         values = df[col]
         if integer:
-            nullable = pd.api.types.is_extension_array_dtype(values.dtype)
+            nullable = is_extension(values)
             values = values.astype(dtype.capitalize() if nullable else dtype)
         widened.append(values)
     return widened
@@ -63,8 +64,8 @@ def flag_values(values: pd.Series, condition: Any) -> pd.Series:
     """Return 1 where a value matches the condition, a value or a function, and 0 elsewhere."""
     if not callable(condition):
         return ((values == condition) & values.notna()).astype(int)
-    if (values.isna().any() and pd.api.types.is_extension_array_dtype(values)
-            and not pd.api.types.is_datetime64_any_dtype(values)):
+    if (values.isna().any() and is_extension(values)
+            and not is_date(values)):
         # A comparison with pd.NA has no truth value, unlike one with NaN
         values = pd.Series([np.nan if value is pd.NA else value for value in values], index=values.index, dtype=object)
     matches = values.apply(condition)
@@ -508,7 +509,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         values = df_result[column]
         if values.isna().all():
             raise ValidationError(f"Column '{column}' has no values to bin")
-        if pd.api.types.is_bool_dtype(values) and values.isna().any():
+        if is_boolean(values) and values.isna().any():
             raise DataTypeError(column, 'numeric', str(values.dtype))
         if counted:
             require_finite(values, column)
@@ -568,10 +569,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         valid_cols = validate_numeric_columns(df_result, columns)
 
         for col in valid_cols:
-            values = df_result[col]
-            if pd.api.types.is_integer_dtype(values):
-                # Adding the offset could overflow a small integer type
-                values = values.astype('Float64' if pd.api.types.is_extension_array_dtype(values.dtype) else 'float64')
+            values = with_fractions(df_result[col])  # adding the offset could overflow a small integer type
             below_all = values == -np.inf
             if below_all.any():
                 logger.warning(f"Column '{col}' contains negative infinity, which has no logarithm. "
@@ -649,7 +647,7 @@ class FeatureEngineer(FeatureEngineeringBase):
             if feature not in DATETIME_PARTS:
                 raise InvalidMethodError(feature, list(DATETIME_PARTS))
 
-        if not pd.api.types.is_datetime64_any_dtype(df_result[column]):
+        if not is_date(df_result[column]):
             if _holds_numbers(df_result[column]):
                 logger.warning(f"Column '{column}' holds numbers, which are read as nanoseconds since 1970. For years or "
                                "dates such as 20240115, convert it with pd.to_datetime() and a format or unit first.")

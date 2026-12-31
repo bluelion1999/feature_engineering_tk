@@ -36,7 +36,7 @@ python docs/generate_code_map.py               # after adding a module or a shar
 2. **`inplace=True` assigns `self.df` and returns `self`** on every path, early returns included. In `DataPreprocessor`, also call `_log_operation()`.
 3. **Raise, don't hide.** Never catch a failure and return an empty result. For an unknown column, log a warning and continue.
 4. **Use `logger`, not `print()`**, and exceptions from `exceptions.py` for invalid values.
-5. **Use the helpers in `utils.py`** for column checks. Don't compare dtype names; pandas 3, nullable and PyArrow types all differ.
+5. **Use `_columns.py` for anything about a column's type or values**, and `utils.py` to choose and validate columns. Don't inspect dtypes elsewhere; pandas 3, nullable and PyArrow types all differ.
 6. **Expect missing values, constant columns and zero variance.** Undefined statistics stay NaN. Reject data without a clear meaning, such as repeated column names, instead of working around it ([rule](docs/development/conventions.md#bad-data)).
 7. **Seed anything random**, and never touch NumPy's global random state.
 8. **New statistics need a simulation** in `tests/test_calibration.py` showing a nominal error rate or coverage.

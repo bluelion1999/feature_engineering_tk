@@ -9,9 +9,10 @@ from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
+from .._columns import countable
 from ..constants import HIGH_MISSING_PERCENT, HIGH_VIF, LEAKAGE_EFFECT_SIZE, LEAKAGE_PVALUE
 from ..data_analysis import DataAnalyzer
-from ..utils import countable, get_feature_columns
+from ..utils import get_feature_columns
 
 # Configure logging
 logger = logging.getLogger(__name__)

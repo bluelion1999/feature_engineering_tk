@@ -31,6 +31,7 @@ from scipy import stats
 from statsmodels.stats.multitest import multipletests
 from statsmodels.stats.oneway import anova_oneway
 
+from ._columns import known_values
 from .constants import (
     ALPHA,
     BOOTSTRAP_SAMPLES,
@@ -51,22 +52,10 @@ from .utils import effect_size_name
 logger = logging.getLogger(__name__)
 
 
-def _known_values(data: Any) -> np.ndarray:
-    """Return the values that are not missing, as an array of numbers."""
-    values = np.asarray(data)
-    if values.dtype.kind not in 'fiuMm':
-        # Nullable columns with missing values, columns of objects, and booleans, which scipy can't subtract
-        values = pd.Series(values.ravel()).astype('Float64').to_numpy(dtype=float, na_value=np.nan)
-    elif values.dtype.kind == 'u':
-        # Differences between unsigned integers can't be negative, which gives wrong results in scipy
-        values = values.astype(np.int64 if values.dtype.itemsize < 8 else float)
-    return values[~np.isnan(values)]
-
-
 def _known_numbers(data: Any, durations: bool = False) -> np.ndarray:
     """Return the values that are not missing. Raise DataTypeError if they can't be averaged as numbers."""
     try:
-        values = _known_values(data)
+        values = known_values(data)
     except (TypeError, ValueError) as error:
         raise DataTypeError(getattr(data, 'name', None), 'numbers', _type_name(data)) from error
     if values.dtype.kind == 'M' or (values.dtype.kind == 'm' and not durations):
@@ -133,7 +122,7 @@ def check_normality(data: Union[np.ndarray, pd.Series],
         True
     """
     # Convert to numpy array and remove NaN
-    data_clean = _known_values(data)
+    data_clean = known_values(data)
 
     n = len(data_clean)
 
@@ -267,7 +256,7 @@ def check_homogeneity_of_variance(groups: List[Union[np.ndarray, pd.Series]],
         True
     """
     # Clean groups (remove NaN)
-    groups_clean = [_known_values(g) for g in groups]
+    groups_clean = [known_values(g) for g in groups]
 
     # Check if we have at least 2 groups
     if len(groups_clean) < 2:
@@ -347,7 +336,7 @@ def validate_sample_size(groups: Union[List[Union[np.ndarray, pd.Series]], np.nd
         groups = [groups]
 
     # Get sizes (after removing NaN)
-    actual_sizes = [len(_known_values(g)) for g in groups]
+    actual_sizes = [len(known_values(g)) for g in groups]
 
     # Determine recommended minimum based on test type
     if test_type in ['anova', 'ttest']:
@@ -472,7 +461,7 @@ def welch_anova(groups: List[Union[np.ndarray, pd.Series]]) -> Dict[str, float]:
         >>> print(result['df_between'])
         1.0
     """
-    groups_clean = [_known_values(g).astype(float) for g in groups]
+    groups_clean = [known_values(g).astype(float) for g in groups]
 
     if len(groups_clean) < 2:
         raise ValueError("Welch's ANOVA needs at least 2 groups")
@@ -1086,7 +1075,7 @@ def bootstrap_ci(data: Union[np.ndarray, pd.Series],
         Median: 99.50 [95.20, 103.80]
     """
     # Clean data
-    data_clean = _known_values(data)
+    data_clean = known_values(data)
 
     if len(data_clean) < 2:
         stat_value = statistic_func(data_clean) if len(data_clean) == 1 else np.nan

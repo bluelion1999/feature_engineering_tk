@@ -8,7 +8,7 @@ toolkit classes, including regression tests for pandas dtype-fragility bugs:
   dtypes (Int64, Float64, boolean) because it used
   ``np.issubdtype(dtype, np.number)`` instead of
   ``pd.api.types.is_numeric_dtype()``.
-- ``_is_string_like_dtype()`` missing pyarrow-backed ``ArrowDtype`` string
+- ``is_text()`` missing pyarrow-backed ``ArrowDtype`` string
   columns (e.g. from ``pd.read_parquet(dtype_backend="pyarrow")``).
 - ``get_string_columns()`` silently dropping Categorical-dtype columns.
 """
@@ -16,9 +16,9 @@ toolkit classes, including regression tests for pandas dtype-fragility bugs:
 import pandas as pd
 import pytest
 
+from feature_engineering_tk._columns import is_text
 from feature_engineering_tk.exceptions import ColumnNotFoundError
 from feature_engineering_tk.utils import (
-    _is_string_like_dtype,
     get_feature_columns,
     get_numeric_columns,
     get_string_columns,
@@ -29,57 +29,57 @@ from feature_engineering_tk.utils import (
 
 
 class TestIsStringLikeDtype:
-    """Test suite for the internal _is_string_like_dtype() helper."""
+    """Test suite for the internal is_text() helper."""
 
     def test_object_dtype_is_string_like(self):
         """Classic object-dtype columns are treated as string-like."""
         s = pd.Series(['a', 'b', 'c'], dtype='object')
-        assert _is_string_like_dtype(s.dtype) is True
+        assert is_text(s.dtype) is True
 
     def test_pandas_stringdtype_is_string_like(self):
         """Pandas' native StringDtype (pandas >= 3.0 default) is string-like."""
         s = pd.Series(['a', 'b', 'c'], dtype='string')
-        assert _is_string_like_dtype(s.dtype) is True
+        assert is_text(s.dtype) is True
 
     def test_category_dtype_is_string_like(self):
         """Regression (bug #3): Categorical dtype should be string-like,
         matching how get_categorical_summary() already treats it."""
         s = pd.Series(['a', 'b', 'a'], dtype='category')
-        assert _is_string_like_dtype(s.dtype) is True
+        assert is_text(s.dtype) is True
 
     def test_category_dtype_with_numeric_categories_is_string_like(self):
         """Any Categorical is string-like regardless of category value dtype."""
         s = pd.Series([1, 2, 1], dtype='category')
-        assert _is_string_like_dtype(s.dtype) is True
+        assert is_text(s.dtype) is True
 
     def test_numeric_dtype_is_not_string_like(self):
         """Plain numeric dtypes should not be treated as string-like."""
         s = pd.Series([1, 2, 3])
-        assert _is_string_like_dtype(s.dtype) is False
+        assert is_text(s.dtype) is False
 
     def test_nullable_integer_dtype_is_not_string_like(self):
         """Pandas nullable Int64 should not be treated as string-like."""
         s = pd.Series([1, 2, 3], dtype='Int64')
-        assert _is_string_like_dtype(s.dtype) is False
+        assert is_text(s.dtype) is False
 
     def test_arrow_string_dtype_is_string_like(self):
         """Regression (bug #2): pyarrow-backed string columns (ArrowDtype
         wrapping pa.string()) should be treated as string-like."""
         pa = pytest.importorskip("pyarrow")
         s = pd.Series(['a', 'b', 'c'], dtype=pd.ArrowDtype(pa.string()))
-        assert _is_string_like_dtype(s.dtype) is True
+        assert is_text(s.dtype) is True
 
     def test_arrow_large_string_dtype_is_string_like(self):
         """pa.large_string() backed ArrowDtype should also be string-like."""
         pa = pytest.importorskip("pyarrow")
         s = pd.Series(['a', 'b', 'c'], dtype=pd.ArrowDtype(pa.large_string()))
-        assert _is_string_like_dtype(s.dtype) is True
+        assert is_text(s.dtype) is True
 
     def test_arrow_numeric_dtype_is_not_string_like(self):
         """ArrowDtype wrapping a non-string pyarrow type is not string-like."""
         pa = pytest.importorskip("pyarrow")
         s = pd.Series([1, 2, 3], dtype=pd.ArrowDtype(pa.int64()))
-        assert _is_string_like_dtype(s.dtype) is False
+        assert is_text(s.dtype) is False
 
 
 class TestValidateAndCopyDataframe:

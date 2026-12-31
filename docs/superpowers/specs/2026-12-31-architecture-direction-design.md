@@ -1,6 +1,6 @@
 # Architecture direction for 3.3 to 4.0
 
-Status: approved. Decision 3 is built, together with one home for constants and shared calculations. So is decision 6, except that `mypy` only informs and `ruff` checks code but doesn't format it. The rest is not. The [roadmap](../../roadmap.md) says which version each part belongs to.
+Status: approved. Decisions 2 and 3 are built, together with one home for constants and shared calculations. So is decision 6, except that `mypy` only informs and `ruff` checks code but doesn't format it. The rest is not. The [roadmap](../../roadmap.md) says which version each part belongs to.
 
 ## Goal
 

@@ -16,6 +16,7 @@ from sklearn.feature_selection import mutual_info_classif, mutual_info_regressio
 from sklearn.metrics import r2_score
 
 from .. import statistical_utils
+from .._columns import countable, is_complex, is_date, is_duration, is_infinite, is_numeric, to_floats
 from ..constants import (
     ALPHA,
     BOOTSTRAP_SAMPLES,
@@ -27,15 +28,7 @@ from ..constants import (
     RANDOM_STATE,
 )
 from ..exceptions import InvalidMethodError
-from ..utils import (
-    countable,
-    effect_size_name,
-    encode_categories,
-    get_feature_columns,
-    get_numeric_columns,
-    is_infinite,
-    validate_columns,
-)
+from ..utils import effect_size_name, encode_categories, get_feature_columns, get_numeric_columns, validate_columns
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -173,10 +166,9 @@ class StatisticalMixin:
         """Return the known values of a numeric column, one Series per group."""
         # Grouping by values also works if the index has the name of a column. scipy can't subtract booleans
         values = self.df[column]
-        kept = any(check(values) for check in (pd.api.types.is_datetime64_any_dtype, pd.api.types.is_timedelta64_dtype,
-                                               pd.api.types.is_complex_dtype))
+        kept = is_date(values) or is_duration(values) or is_complex(values)
         groups = [group.dropna() for _, group in values.groupby(self.df[by])]
-        return groups if kept else [group.astype(float) for group in groups]
+        return groups if kept else [to_floats(group) for group in groups]
 
     def _existing_columns(self, columns: Any) -> List[str]:
         """Return the given columns that exist, with a warning about the others."""
@@ -251,7 +243,7 @@ class StatisticalMixin:
                         logger.warning(f"Target column '{self.target_column}' has less than 2 unique values, skipping statistical tests")
                         return pd.DataFrame()
 
-                    if pd.api.types.is_numeric_dtype(self.df[feature]):
+                    if is_numeric(self.df[feature]):
                         # Group comparison for numeric feature vs categorical target
                         groups = self._known_groups(feature, by=self.target_column)
                         groups = [g for g in groups if len(g) > 0]
@@ -299,7 +291,7 @@ class StatisticalMixin:
                         results.append(result_dict)
 
                 elif self.task == 'regression':
-                    if pd.api.types.is_numeric_dtype(self.df[feature]):
+                    if is_numeric(self.df[feature]):
                         known = self.df[[feature, self.target_column]].dropna()
                         if len(known) <= 2:
                             continue

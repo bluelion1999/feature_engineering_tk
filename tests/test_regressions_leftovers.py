@@ -13,7 +13,7 @@ from feature_engineering_tk import (
     TargetAnalyzer,
     quick_analysis,
 )
-from feature_engineering_tk.utils import countable
+from feature_engineering_tk._columns import countable
 
 
 def stored_label_encoder(values, tmp_path):

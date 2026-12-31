@@ -9,20 +9,24 @@ from matplotlib.figure import Figure
 from statsmodels.stats.outliers_influence import variance_inflation_factor
 from statsmodels.tools.tools import add_constant
 
-from ._operations import iqr_limits
-from .base import FeatureEngineeringBase
-from .constants import HIGH_CORRELATION, IQR_MULTIPLIER, REPORT_WIDTH, ZSCORE_THRESHOLD
-from .utils import (
+from ._columns import (
     NUMBER_KINDS,
     countable,
-    get_numeric_columns,
-    get_string_columns,
+    is_boolean,
+    is_category,
+    is_complex,
+    is_date,
     is_infinite,
-    validate_columns,
-    validate_numeric_columns,
+    is_integer,
+    is_numeric,
+    to_floats,
     value_kind,
     without_infinite,
 )
+from ._operations import iqr_limits
+from .base import FeatureEngineeringBase
+from .constants import HIGH_CORRELATION, IQR_MULTIPLIER, REPORT_WIDTH, ZSCORE_THRESHOLD
+from .utils import get_numeric_columns, get_string_columns, validate_columns, validate_numeric_columns
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -33,13 +37,13 @@ NOT_DRAWABLE = ('boolean', 'timedelta', 'timedelta64', 'mixed', 'mixed-integer')
 
 def _is_measurable(values: pd.Series, for_zscore: bool) -> bool:
     """Check whether a column has quartiles, or a mean and standard deviation for z-scores."""
-    if isinstance(values.dtype, pd.CategoricalDtype):
+    if is_category(values):
         return False
-    if pd.api.types.is_datetime64_any_dtype(values):
+    if is_date(values):
         return True
-    if pd.api.types.is_bool_dtype(values):
+    if is_boolean(values):
         return for_zscore  # quartiles of True and False can't be subtracted
-    if pd.api.types.is_numeric_dtype(values) and not pd.api.types.is_complex_dtype(values):
+    if is_numeric(values) and not is_complex(values):
         return True
     kinds = NUMBER_KINDS + ('timedelta', 'timedelta64', 'empty')
     # Objects that are dates can be sorted, but have no standard deviation
@@ -332,8 +336,7 @@ class DataAnalyzer(FeatureEngineeringBase):
             logger.warning("Need at least 2 numeric columns for VIF calculation")
             return pd.DataFrame()
 
-        # Nullable integer columns cannot hold a fractional mean
-        df_vif = self.df[columns].astype(float)
+        df_vif = to_floats(self.df[columns])
         df_vif = df_vif.fillna(df_vif.mean())
 
         # Rounding can leave a constant column with a tiny deviation, so its values are counted too
@@ -424,7 +427,7 @@ class DataAnalyzer(FeatureEngineeringBase):
 
             # Integer-only columns with low cardinality (includes pandas
             # nullable integer dtypes like Int64, Int32, etc.)
-            elif pd.api.types.is_integer_dtype(col_data) and unique_count <= 20:
+            elif is_integer(col_data) and unique_count <= 20:
                 # Check if all values are integers (some int columns can have floats after operations)
                 if (col_data == col_data.astype(int)).all():
                     is_candidate = True

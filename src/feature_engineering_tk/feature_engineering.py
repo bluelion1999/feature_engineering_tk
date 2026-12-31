@@ -1,13 +1,13 @@
 import logging
 from itertools import combinations
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Type, Union
 
 import joblib
 import numpy as np
 import pandas as pd
 
-from ._columns import is_boolean, is_date, is_extension, is_integer, with_fractions
+from ._columns import is_boolean, is_date, is_extension, is_integer, require_floats
 from ._encoders import (
     ObjectOrdinalEncoder,
     TextLabelEncoder,
@@ -17,7 +17,7 @@ from ._encoders import (
     _as_text,
     _holds_numbers,
 )
-from ._operations import DATETIME_PARTS, SCALERS, aggregation_name, datetime_features, log_offset
+from ._operations import DATETIME_PARTS, SCALERS, aggregation_name, datetime_features
 from .base import FeatureEngineeringBase
 from .constants import BINNING_STRATEGIES, HIGH_CARDINALITY_COUNT, POLYNOMIAL_DEGREE, RATIO_EPSILON
 from .exceptions import (
@@ -28,7 +28,7 @@ from .exceptions import (
     TransformerNotFittedError,
     ValidationError,
 )
-from .transformers import Scale
+from .transformers import ColumnFunction, Log, Scale, Sqrt
 from .utils import require_finite, require_list, require_single_values, validate_columns, validate_numeric_columns
 
 # Configure logging
@@ -550,40 +550,27 @@ class FeatureEngineer(FeatureEngineeringBase):
         """
         Apply log transformation to features.
 
+        Columns with values of 0 or less are shifted first, so that the lowest becomes 1.
+
         Args:
             columns: List of columns to transform
             inplace: If True, modifies internal dataframe. Default False.
 
         Returns:
             DataFrame with log-transformed columns
+
+        Raises:
+            ValidationError: If a column has no values
+            InfiniteValuesError: If a column has infinite values
         """
         require_list('columns', columns)
-
-        df_result = self.df if inplace else self.df.copy()
-
-        # Use shared validation utilities
-        valid_cols = validate_numeric_columns(df_result, columns)
-
-        for col in valid_cols:
-            values = with_fractions(df_result[col])  # adding the offset could overflow a small integer type
-            below_all = values == -np.inf
-            if below_all.any():
-                logger.warning(f"Column '{col}' contains negative infinity, which has no logarithm. "
-                               f"Those rows are NaN in '{col}_log'.")
-                values = values.mask(below_all)
-            offset = log_offset(values.min())
-            if offset:
-                df_result[f"{col}_log"] = np.log(values + offset)
-                logger.info(f"Log transformed column '{col}' with offset {offset}")
-            else:
-                df_result[f"{col}_log"] = np.log(values)
-                logger.info(f"Log transformed column '{col}'")
-
-        return self._finish(df_result, inplace)
+        return self._add_function(Log, validate_numeric_columns(self.df, columns), inplace)
 
     def create_sqrt_transform(self, columns: List[str], inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
         """
         Apply square root transformation to features.
+
+        Columns with negative values are skipped, with a warning.
 
         Args:
             columns: List of columns to transform
@@ -591,23 +578,25 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         Returns:
             DataFrame with sqrt-transformed columns
+
+        Raises:
+            ValidationError: If a column has no values
+            InfiniteValuesError: If a column has infinite values
         """
         require_list('columns', columns)
+        valid_cols = validate_numeric_columns(self.df, columns)
+        negative = [column for column in valid_cols if (require_floats(self.df[column]) < 0).any()]
+        if negative:
+            logger.warning(f"Skipping columns with negative values, which have no square root: {negative}")
+        return self._add_function(Sqrt, [column for column in valid_cols if column not in negative], inplace)
 
-        df_result = self.df if inplace else self.df.copy()
-
-        # Use shared validation utilities
-        valid_cols = validate_numeric_columns(df_result, columns)
-
-        for col in valid_cols:
-            min_val = df_result[col].min()
-            if pd.notna(min_val) and min_val < 0:
-                logger.warning(f"Column '{col}' contains negative values, skipping")
-                continue
-
-            df_result[f"{col}_sqrt"] = np.sqrt(df_result[col])
-            logger.info(f"Square root transformed column '{col}'")
-
+    def _add_function(self, function: Type[ColumnFunction], columns: List[str], inplace: bool) -> Any:
+        """Add a column with a function of each column. A column that has the name of a new one is replaced."""
+        df_result = self.df.copy()
+        for column in columns:
+            name = f"{column}_{function.name}"
+            df_result[name] = function([column]).fit_transform(df_result[[column]])[name]
+            logger.info(f"Created column '{name}'")
         return self._finish(df_result, inplace)
 
     def create_datetime_features(self, column: str, features: Optional[List[str]] = None,

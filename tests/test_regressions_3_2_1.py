@@ -224,10 +224,12 @@ class TestFeatures:
             FeatureEngineer(pd.DataFrame({'a': ['v'], 'b': ['v']})).encode_categorical_onehot(
                 ['a', 'b'], prefix={'a': 's', 'b': 's'})
 
-    def test_transforms_without_values(self):
+    @pytest.mark.parametrize('method', ['create_log_transform', 'create_sqrt_transform'])
+    def test_transforms_without_values(self, method):
+        """These crashed with an unclear error. Since 3.3.0 the error names the column."""
         engineer = FeatureEngineer(pd.DataFrame({'a': pd.array([None, None], dtype='Int64')}))
-        assert engineer.create_log_transform(['a'])['a_log'].isna().all()
-        assert engineer.create_sqrt_transform(['a'])['a_sqrt'].isna().all()
+        with pytest.raises(ValidationError, match="'a' has no values"):
+            getattr(engineer, method)(['a'])
 
     def test_selection_with_nullable_numbers(self, rng):
         df = pd.DataFrame({'x': pd.array(rng.integers(0, 9, 40), dtype='Int64'), 'z': rng.normal(size=40)})

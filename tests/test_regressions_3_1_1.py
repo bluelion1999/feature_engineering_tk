@@ -81,10 +81,10 @@ class TestFeatureEngineer:
         with pytest.raises(ValidationError, match='function'):
             FeatureEngineer(pd.DataFrame({'x': [1, 5]})).create_flag_features('x', condition)
 
-    def test_infinite_value_does_not_spoil_a_log_column(self, caplog):
-        result = FeatureEngineer(pd.DataFrame({'x': [-np.inf, -1.0, 2.0, np.nan]})).create_log_transform(['x'])['x_log']
-        np.testing.assert_allclose(result, [np.nan, 0, np.log(4), np.nan])
-        assert "'x'" in caplog.text
+    def test_infinite_value_does_not_spoil_a_log_column(self):
+        """It used to make the whole column infinite or missing. Since 3.3.0 it is an error."""
+        with pytest.raises(ValidationError, match="'x'.*infinite"):
+            FeatureEngineer(pd.DataFrame({'x': [-np.inf, -1.0, 2.0, np.nan]})).create_log_transform(['x'])
 
 
 class TestFailuresAreRaised:

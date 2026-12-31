@@ -150,6 +150,28 @@ Create it with `Scale(columns, method='standard')`.
 - **`transform(X)`**: Apply what was learned to data.
 - **`get_feature_names_out(input_features=None)`**: Get the names of the columns that transform returns.
 
+## Log
+
+Add the natural logarithm of numeric columns, as '{column}_log'.
+
+Create it with `Log(columns)`.
+
+- **`fit(X, y=None)`**: Learn from training data.
+- **`fit_transform(X, y=None)`**: Learn from training data and return it transformed.
+- **`transform(X)`**: Apply what was learned to data.
+- **`get_feature_names_out(input_features=None)`**: Get the names of the columns that transform returns.
+
+## Sqrt
+
+Add the square root of numeric columns, as '{column}_sqrt'.
+
+Create it with `Sqrt(columns)`.
+
+- **`fit(X, y=None)`**: Learn from training data.
+- **`fit_transform(X, y=None)`**: Learn from training data and return it transformed.
+- **`transform(X)`**: Apply what was learned to data.
+- **`get_feature_names_out(input_features=None)`**: Get the names of the columns that transform returns.
+
 ## Functions
 
 - **`quick_analysis(df)`**: Perform a quick comprehensive analysis of a dataframe.

@@ -9,7 +9,8 @@ from feature_engineering_tk import statistical_utils, transformers
 API_PATH = Path(__file__).parent / 'api.md'
 
 CLASSES = [toolkit.DataAnalyzer, toolkit.TargetAnalyzer, toolkit.DataPreprocessor,
-           toolkit.FeatureEngineer, toolkit.FeatureSelector, toolkit.FeaturePipeline, transformers.Scale]
+           toolkit.FeatureEngineer, toolkit.FeatureSelector, toolkit.FeaturePipeline, transformers.Scale,
+           transformers.Log, transformers.Sqrt]
 FUNCTIONS = [toolkit.quick_analysis, toolkit.select_features_auto]
 
 HEADER = """# API reference

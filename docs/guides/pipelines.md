@@ -125,7 +125,7 @@ Only load files you trust, and load them with the same package versions that sav
 
 ## One operation on its own
 
-Scaling is also a scikit-learn transformer. Use it directly if you don't need a whole `FeaturePipeline`:
+`Scale`, `Log` and `Sqrt` are also scikit-learn transformers. Use them directly if you don't need a whole `FeaturePipeline`:
 
 ```python
 from sklearn.linear_model import LogisticRegression
@@ -136,7 +136,7 @@ small_model = make_pipeline(Scale(['income'], method='robust'), LogisticRegressi
 small_model.fit(X_train[['income']].fillna(0), y_train)
 ```
 
-It gives the same result as the `scale` step and `FeatureEngineer.scale_features()`. More operations will follow.
+They give the same results as the pipeline steps and the `FeatureEngineer` methods. More operations will follow.
 
 ## Steps
 

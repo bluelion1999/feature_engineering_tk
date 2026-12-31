@@ -1,5 +1,5 @@
 """
-Measure the problems that docs/roadmap.md quotes numbers for.
+Measure the problems that versions 3.3 and 3.4 were planned to solve.
 
 Run it from the repository root: python -m benchmarks.roadmap_evidence
 """

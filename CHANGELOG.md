@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `remove_duplicates()` ignored unknown names in `subset`, so rows that weren't duplicates could be removed. It now removes nothing and warns.
   - `sample_data()` without `n` or `frac` kept a single row. It now raises `ValueError`.
   - `remove_constant_columns()` removed every column of a DataFrame without rows.
-- **`convert_dtypes()` changed what values mean.** 300 became 44 as `int8`, and the text `'False'` and missing values became `True` as `bool`. These now raise `ValidationError`. Dropping decimals gives a warning.
+- **`convert_dtypes()` changed what values mean.** 300 became 44 as `int8`, numbers too large for `float32` became infinite, and the text `'False'` and missing values became `True` as `bool`. These now raise `ValidationError`. Dropping decimals gives a warning.
 - **`handle_outliers(action='replace', replace_with='mean')` included the outliers in the mean**, so the replacement could be an outlier itself.
 - **Nullable integer columns crashed** when filled with a fractional mean or median, or clipped to a fraction. Filling a `category` column with a new value crashed too.
 - **`rename_columns()` could give two columns the same name**, and ignored unknown names. It now raises `ValidationError` for the first and warns about the second. `reorder_columns()` duplicated a column that was listed twice.

@@ -4,6 +4,7 @@ import json
 import logging
 from typing import List, Optional, Union, Dict, Any, Callable
 from datetime import datetime
+from numbers import Number
 
 from .base import FeatureEngineeringBase
 from .utils import (
@@ -45,19 +46,46 @@ def _convert(values: pd.Series, dtype: Any) -> pd.Series:
         if any(isinstance(value, str) for value in values.astype(object)):
             raise ValueError("any text would become True, even 'False'. Map the text to True and False first")
 
-    converted = values.astype(dtype)
+    with np.errstate(over='ignore', invalid='ignore'):  # both are checked below
+        converted = values.astype(dtype)
 
-    if pd.api.types.is_integer_dtype(converted) and pd.api.types.is_float_dtype(values):
-        change = (converted.astype(float) - values.astype(float)).abs().fillna(0)
+    before = _as_numbers(values)
+    if pd.api.types.is_float_dtype(converted) and pd.api.types.is_numeric_dtype(before):
+        if (_infinite(converted) & ~_infinite(before)).any():
+            raise ValueError("some numbers are outside the range of the new type")
+    elif pd.api.types.is_integer_dtype(converted) and pd.api.types.is_float_dtype(before):
+        change = (converted.astype(float) - before.astype(float)).abs().fillna(0)
         if (change >= 1).any():
             raise ValueError("some numbers are outside the range of the new type")
         if (change > 0).any():
             logger.warning(f"Column '{values.name}' has {int((change > 0).sum())} value(s) with decimals. "
                            f"Converting to {dtype} drops the decimals.")
-    elif pd.api.types.is_integer_dtype(converted) and pd.api.types.is_integer_dtype(values):
-        if (converted.dropna().astype(object) != values.dropna().astype(object)).any():
+    elif pd.api.types.is_integer_dtype(converted) and pd.api.types.is_integer_dtype(before):
+        if (converted.dropna().astype(object) != before.dropna().astype(object)).any():
             raise ValueError("some numbers are outside the range of the new type")
     return converted
+
+
+def _as_numbers(values: pd.Series) -> pd.Series:
+    """Return a column's values as numbers if they are numbers or text, whatever its dtype."""
+    if pd.api.types.is_numeric_dtype(values):
+        return values
+    values = values.astype(object)
+    if all(isinstance(value, (str, Number)) for value in values.dropna()):
+        return pd.to_numeric(values, errors='coerce')
+    return values
+
+
+def _infinite(values: pd.Series) -> np.ndarray:
+    return np.isinf(values.astype('Float64').to_numpy(dtype=float, na_value=np.nan))
+
+
+def _lengths(values: pd.Series) -> pd.Series:
+    """Return the length of each text or list, and missing for anything else."""
+    if not (isinstance(values.dtype, pd.CategoricalDtype) or pd.api.types.is_object_dtype(values)):
+        return values.str.len()
+    lengths = [len(value) if hasattr(value, '__len__') else np.nan for value in values]
+    return pd.Series(lengths, index=values.index, dtype=float if np.nan in lengths else 'int64')
 
 
 def _text_values(values: pd.Series) -> pd.Series:
@@ -77,11 +105,6 @@ def _with_text(values: pd.Series, text: pd.Series) -> pd.Series:
     values = values.copy()
     values.iloc[text.index] = text.to_numpy()
     return values
-
-
-def _by_position(values: pd.Series, length: int) -> pd.Series:
-    """Spread values over a column of the given length, with missing values between them."""
-    return values.reindex(range(length))
 
 
 class DataPreprocessor(FeatureEngineeringBase):
@@ -164,7 +187,8 @@ class DataPreprocessor(FeatureEngineeringBase):
             strategy: Strategy to use ('drop', 'fill_value', 'mean', 'median',
                      'mode', 'forward_fill', 'backward_fill', 'interpolate')
             columns: List of columns to process. If None, processes all columns.
-            fill_value: Value to fill when strategy='fill_value'
+            fill_value: Value to fill when strategy='fill_value', or a dictionary of
+                values by column
             method: Interpolation method when strategy='interpolate'
             inplace: If True, modifies internal dataframe. Default False.
 
@@ -226,9 +250,15 @@ class DataPreprocessor(FeatureEngineeringBase):
             if fill_value is None:
                 raise ValueError("fill_value must be provided when using 'fill_value' strategy")
             for col in columns:
-                if isinstance(df_result[col].dtype, pd.CategoricalDtype) and df_result[col].isna().any() \
-                        and fill_value not in df_result[col].cat.categories:
-                    df_result[col] = df_result[col].cat.add_categories([fill_value])
+                if not isinstance(df_result[col].dtype, pd.CategoricalDtype) or not df_result[col].isna().any():
+                    continue
+                value = fill_value
+                if isinstance(fill_value, (dict, pd.Series)):  # one value per column
+                    if col not in fill_value:
+                        continue
+                    value = fill_value[col]
+                if value not in df_result[col].cat.categories:
+                    df_result[col] = df_result[col].cat.add_categories([value])
             df_result[columns] = df_result[columns].fillna(fill_value)
 
         elif strategy == 'mean':
@@ -291,7 +321,8 @@ class DataPreprocessor(FeatureEngineeringBase):
         Remove duplicate rows.
 
         Args:
-            subset: Columns to consider for identifying duplicates. If one of them
+            subset: Column or columns to consider for identifying duplicates. If None
+                or empty, all columns are considered. If one of them
                 doesn't exist, no rows are removed and a warning is logged,
                 because the remaining columns could match rows that aren't duplicates.
             keep: Which duplicates to keep ('first', 'last', False)
@@ -308,9 +339,11 @@ class DataPreprocessor(FeatureEngineeringBase):
 
         df_result = self.df if inplace else self.df.copy()
 
+        if isinstance(subset, str):
+            subset = [subset]
+        subset = subset or None
         if subset is not None:
-            known = validate_columns(df_result, subset)
-            if not known or len(known) < len(subset):
+            if len(validate_columns(df_result, subset)) < len(subset):
                 logger.warning("No duplicates were removed, because the subset has columns that don't exist")
                 return self if inplace else df_result
 
@@ -1186,12 +1219,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         for col in columns:
 
             new_col = f"{col}{suffix}"
-            text = _text_values(df_result[col])
-            if len(text) == len(df_result):
-                df_result[new_col] = df_result[col].str.len()
-            else:
-                lengths = text.str.len() if len(text) else text.astype(float)
-                df_result[new_col] = _by_position(lengths, len(df_result)).to_numpy()
+            df_result[new_col] = _lengths(df_result[col]).array  # by position, as index labels can repeat
             logger.info(f"Created length feature '{new_col}'")
 
         if inplace:

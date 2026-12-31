@@ -39,6 +39,14 @@ class TestRowsAndColumnsLostByMistake:
         assert 'typo' in caplog.text
 
     @both
+    @pytest.mark.parametrize('subset, expected', [('id', 1), (['id', 'id'], 1), ([], 2), (None, 2)])
+    def test_other_ways_to_name_the_subset(self, subset, expected, inplace, caplog):
+        df = pd.DataFrame({'id': [1, 1, 1], 'b': [1, 2, 2]})
+        with caplog.at_level(logging.WARNING):
+            assert len(run(df, 'remove_duplicates', subset, inplace=inplace)) == expected
+        assert not caplog.records
+
+    @both
     def test_measurements_are_not_identifiers(self, inplace):
         rng = np.random.default_rng(0)
         df = pd.DataFrame({'income': rng.normal(size=30), 'nullable': pd.array(rng.normal(size=30), dtype='Float64'),
@@ -107,11 +115,27 @@ class TestText:
     def test_length_of_a_category_column_of_numbers(self):
         assert run(pd.DataFrame({'a': pd.Categorical([1, 2])}), 'extract_string_length', ['a'])['a_length'].isna().all()
 
+    @pytest.mark.parametrize('values, dtype, expected, result_dtype', [
+        ([[1, 2], [3]], object, [2, 1], 'int64'),
+        (['ab', 'c'], object, [2, 1], 'int64'),
+        (['ab', 5], object, [2, None], 'float64'),
+        (['ab', None], 'string', [2, None], 'Int64'),
+        (['ab', None], 'category', [2, None], 'float64'),
+        ([], object, [], 'int64'),
+    ])
+    def test_lengths(self, values, dtype, expected, result_dtype):
+        df = pd.DataFrame({'a': pd.Series(values, dtype=dtype)}).set_axis([0] * len(values))
+        lengths = run(df, 'extract_string_length', ['a'])['a_length']
+        assert [None if pd.isna(n) else n for n in lengths] == expected
+        assert lengths.dtype == result_dtype
+
 
 class TestConvert:
     @both
     @pytest.mark.parametrize('values, dtype', [
         ([300, 2], 'int8'), ([-1, 2], 'uint8'), ([70000.0, 2.0], 'int16'),
+        (pd.Categorical([300, 2]), 'int8'), (['300', '2'], 'int8'), (np.array([300, 2], dtype=object), 'int8'),
+        ([1e300, 1.0], 'float32'), (['1e300', '1'], 'float32'), (pd.array([1e300, None], dtype='Float64'), 'Float32'),
         (['False', 'True'], 'bool'), ([1.0, np.nan], 'bool'), ([True, None], bool),
     ])
     def test_values_that_would_change_meaning(self, values, dtype, inplace):
@@ -119,14 +143,17 @@ class TestConvert:
         with pytest.raises(ValidationError):
             run(pd.DataFrame({'a': values}), 'convert_dtypes', {'a': dtype}, inplace=inplace)
 
-    def test_dropping_decimals_warns(self, caplog):
+    @pytest.mark.parametrize('dtype', [float, object, 'category'])
+    def test_dropping_decimals_warns(self, dtype, caplog):
         with caplog.at_level(logging.WARNING):
-            assert run(pd.DataFrame({'a': [1.9, 2.0]}), 'convert_dtypes', {'a': 'int64'})['a'].tolist() == [1, 2]
+            assert run(pd.DataFrame({'a': pd.Series([1.9, 2.0], dtype=dtype)}), 'convert_dtypes', {'a': 'int64'})['a'].tolist() == [1, 2]
         assert '1 value(s)' in caplog.text
 
     @pytest.mark.parametrize('values, dtype, expected', [
         ([1.0, 2.0], 'int8', [1, 2]), (['1', '2'], 'int64', [1, 2]), ([0, 1], 'bool', [False, True]),
         ([True, False], 'int64', [1, 0]), ([2**62 + 1, 1], 'Int64', [2**62 + 1, 1]),
+        ([str(2**62 + 1), '1'], 'int64', [2**62 + 1, 1]), ([np.inf, 1.0], 'float32', [np.inf, 1]),
+        (['a', 'b'], 'category', ['a', 'b']), (pd.Categorical([3, 2]), 'int8', [3, 2]),
     ])
     def test_safe_conversions(self, values, dtype, expected, caplog):
         with caplog.at_level(logging.WARNING):
@@ -164,6 +191,15 @@ class TestNumbers:
         result = run(df, 'handle_missing_values', 'fill_value', fill_value='none', inplace=inplace)
         assert result['a'].tolist() == ['x', 'none'] and result['b'].tolist() == ['y', 'none']
         assert isinstance(result['a'].dtype, pd.CategoricalDtype)
+
+    @both
+    @pytest.mark.parametrize('kind', [dict, pd.Series])
+    @pytest.mark.parametrize('value', ['x', 'new'])
+    def test_filling_each_column_with_its_own_value(self, value, kind, inplace):
+        df = pd.DataFrame({'a': pd.Categorical(['x', None]), 'b': [1.0, None], 'c': pd.Categorical(['z', None])})
+        result = run(df, 'handle_missing_values', 'fill_value', fill_value=kind({'a': value, 'b': 0}), inplace=inplace)
+        assert result['a'].tolist() == ['x', value] and result['b'].tolist() == [1, 0]
+        assert pd.isna(result['c'][1])
 
 
 def test_history_exports_any_parameter(tmp_path):

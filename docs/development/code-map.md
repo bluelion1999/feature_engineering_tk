@@ -21,7 +21,7 @@ A module only imports from layers below its own.
 | 5 | `comparison`, `feature_engineering`, `feature_selection` |
 | 4 | `base`, `results`, `statistical_utils`, `time_features`, `transformers` |
 | 3 | `_operations`, `utils` |
-| 2 | `_columns`, `target_analyzer/report` |
+| 2 | `_columns`, `_mutual_information`, `target_analyzer/report` |
 | 1 | `_encoders`, `constants`, `exceptions` |
 
 ## Dependencies
@@ -50,6 +50,7 @@ graph TD
     preprocessing --> _operations
     preprocessing --> data_analysis
     preprocessing --> transformers
+    target_analyzer --> _mutual_information
     target_analyzer --> _operations
     target_analyzer --> data_analysis
     target_analyzer --> pipeline

@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`suggest_feature_engineering()`** suggests using parts of dates, and dropping text with a different value in almost every row. It used to suggest encoding both as categories.
 - **HTML and Markdown reports** have the same sections, titles and tables. Undefined numbers are shown as `N/A`.
+- **Reports with many different text values** are much faster for a numeric target: about 20 seconds for 200,000 rows with 50,000 different values. Mutual information can differ slightly from before if categories have fewer than 8 rows, because scikit-learn rounded distances there.
 
 ### Deprecated
 
@@ -27,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **`plot_feature_by_class()`** failed for box plots if columns are named with numbers.
+- **`analyze_mutual_information()`** returned nothing for a numeric target if one text column had no repeated value. Now only that column's score is missing.
 
 ## [3.4.0] - 2026-12-31
 

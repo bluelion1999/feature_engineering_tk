@@ -8,6 +8,7 @@ the package, so every other module can use it.
 
 # Randomness
 RANDOM_STATE = 42
+MUTUAL_INFORMATION_NEIGHBORS = 3  # as in scikit-learn
 
 # Statistics
 ALPHA = 0.05

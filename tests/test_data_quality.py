@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from feature_engineering_tk import DataPreprocessor
+from feature_engineering_tk.preprocessing import _placeholder_numbers
 
 
 def quality(**columns):
@@ -41,9 +42,10 @@ def test_numbers_as_text(values, found):
     assert quality(c=values)['numbers_as_text'] == (['c'] if found else [])
 
 
-@pytest.mark.skipif(pd.__version__.startswith('1.'), reason="pandas 1 can't compare rows with sparse columns")
-def test_sparse_column():
-    assert quality(c=pd.arrays.SparseArray([0.0, 1, 2, -999, -999]))['placeholder_values'] == {'c': {-999: 2}}
+def test_placeholders_in_a_sparse_column():
+    # Not through validate_data_quality(), because older pandas can't find duplicate rows with sparse columns
+    column = pd.Series(pd.arrays.SparseArray([0.0, 1, 2, -999, -999]))
+    assert _placeholder_numbers(column) == {-999: 2}
 
 
 def test_similar_categories():

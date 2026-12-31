@@ -95,6 +95,8 @@ NONLINEAR_CORRELATION_GAP = 0.2  # Between Pearson and Spearman
 LOW_CARDINALITY = 5
 MEDIUM_CARDINALITY = 15
 SMALL_DATASET_ROWS = 1000
+CHECK_ROWS = 20000  # Used to check whether suggested steps help
+SUGGESTED_DATE_PARTS = ['year', 'month', 'day', 'dayofweek', 'hour']
 LARGE_DATASET_ROWS = 50000
 MANY_FEATURES = 50
 

@@ -14,6 +14,7 @@ from scipy import stats
 from sklearn.linear_model import LinearRegression
 
 from feature_engineering_tk import DataAnalyzer, FeaturePipeline, TargetAnalyzer, compare_datasets, statistical_utils
+from feature_engineering_tk.target_analyzer.suggested_pipeline import keep_helpful
 
 
 def _null_rejection_rate(draw_groups, n_features=600, seed=0):
@@ -286,3 +287,15 @@ def test_values_missing_at_random_show_no_pattern():
     result = DataAnalyzer(df).analyze_missing_patterns()
     assert (result.to_frame()['pvalue'] < 0.05).mean() <= 0.07
     assert len(result.related) <= 2
+
+
+@pytest.mark.parametrize('task', ['regression', 'classification'])
+def test_suggested_steps_that_cannot_help_are_left_out(task):
+    rng, kept = np.random.default_rng(0), 0
+    specs = [('power', ['b']), ('polynomial', ['c']), ('bin', ['c']), ('indicate_missing', ['a'])]
+    for _ in range(25):
+        X = pd.DataFrame({'a': rng.normal(size=200), 'b': rng.lognormal(size=200), 'c': rng.normal(size=200)})
+        X = X.mask(rng.random(X.shape) < 0.1)
+        y = X['a'].fillna(0) + rng.normal(size=200)
+        kept += len(keep_helpful(specs, X, y > 0 if task == 'classification' else y, task, folds=5))
+    assert kept / (25 * len(specs)) <= 0.05

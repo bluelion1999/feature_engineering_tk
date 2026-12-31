@@ -10,11 +10,14 @@ A module only imports from layers below its own.
 
 | Layer | Modules |
 |---|---|
+| 12 | `target_analyzer/__init__` |
+| 11 | `target_analyzer/suggestions` |
+| 10 | `target_analyzer/suggested_pipeline` |
 | 9 | `pipeline` |
-| 8 | `_pipeline_steps`, `target_analyzer/__init__` |
+| 8 | `_pipeline_steps` |
 | 7 | `preprocessing`, `target_analyzer/core`, `target_analyzer/quality` |
 | 6 | `data_analysis` |
-| 5 | `comparison`, `feature_engineering`, `feature_selection`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
+| 5 | `comparison`, `feature_engineering`, `feature_selection`, `target_analyzer/statistical` |
 | 4 | `base`, `results`, `statistical_utils`, `target_analyzer/reporting`, `target_analyzer/visualization`, `time_features`, `transformers` |
 | 3 | `_operations`, `utils` |
 | 2 | `_columns` |
@@ -46,9 +49,12 @@ graph TD
     preprocessing --> _operations
     preprocessing --> data_analysis
     preprocessing --> transformers
+    target_analyzer --> _operations
     target_analyzer --> data_analysis
+    target_analyzer --> pipeline
     target_analyzer --> results
     target_analyzer --> statistical_utils
+    target_analyzer --> transformers
     transformers --> _operations
 ```
 
@@ -63,13 +69,13 @@ Look here before writing a helper.
 | `is_float()` | `_columns` | `preprocessing`, `transformers` |
 | `is_complex()` | `_columns` | `data_analysis`, `target_analyzer/statistical` |
 | `is_boolean()` | `_columns` | `data_analysis`, `feature_engineering`, `preprocessing` |
-| `is_date()` | `_columns` | `_pipeline_steps`, `data_analysis`, `feature_engineering`, `target_analyzer/statistical`, `time_features`, `transformers` |
+| `is_date()` | `_columns` | `_pipeline_steps`, `data_analysis`, `feature_engineering`, `target_analyzer/statistical`, `target_analyzer/suggestions`, `time_features`, `transformers` |
 | `is_object()` | `_columns` | `preprocessing`, `target_analyzer/visualization`, `transformers` |
 | `is_category()` | `_columns` | `data_analysis`, `preprocessing`, `transformers`, `utils` |
 | `is_extension()` | `_columns` | `feature_engineering`, `preprocessing`, `target_analyzer/visualization` |
 | `value_kind()` | `_columns` | `comparison`, `data_analysis`, `preprocessing`, `target_analyzer/visualization` |
 | `holds_numbers()` | `_columns` | `_pipeline_steps`, `feature_engineering` |
-| `countable()` | `_columns` | `comparison`, `data_analysis`, `preprocessing`, `target_analyzer/quality`, `target_analyzer/statistical`, `target_analyzer/suggestions`, `utils` |
+| `countable()` | `_columns` | `comparison`, `data_analysis`, `preprocessing`, `target_analyzer/quality`, `target_analyzer/statistical`, `target_analyzer/suggested_pipeline`, `target_analyzer/suggestions`, `utils` |
 | `is_infinite()` | `_columns` | `_operations`, `data_analysis`, `preprocessing`, `target_analyzer/statistical`, `utils` |
 | `without_infinite()` | `_columns` | `data_analysis`, `target_analyzer/visualization` |
 | `holds_text()` | `_columns` | `preprocessing`, `transformers` |
@@ -82,7 +88,7 @@ Look here before writing a helper.
 | `require_unique_names()` | `utils` | `comparison`, `transformers` |
 | `require_finite()` | `utils` | `feature_engineering`, `feature_selection`, `target_analyzer/statistical`, `transformers` |
 | `require_single_values()` | `utils` | `feature_engineering`, `transformers` |
-| `check_whole_number()` | `utils` | `_pipeline_steps`, `feature_selection`, `time_features`, `transformers` |
+| `check_whole_number()` | `utils` | `_pipeline_steps`, `feature_selection`, `target_analyzer/suggestions`, `time_features`, `transformers` |
 | `require_list()` | `utils` | `feature_engineering`, `preprocessing`, `transformers` |
 | `effect_size_name()` | `utils` | `comparison`, `statistical_utils`, `target_analyzer/statistical` |
 | `validate_columns()` | `utils` | `comparison`, `data_analysis`, `feature_engineering`, `preprocessing`, `target_analyzer/statistical`, `target_analyzer/visualization` |
@@ -96,7 +102,7 @@ Look here before writing a helper.
 | `zscore_limits()` | `_operations` | `preprocessing`, `transformers` |
 | `missing_indicator()` | `_operations` | `preprocessing`, `transformers` |
 | `aggregation_name()` | `_operations` | `feature_engineering`, `transformers` |
-| `assign_folds()` | `_operations` | `feature_selection`, `transformers` |
+| `assign_folds()` | `_operations` | `feature_selection`, `target_analyzer/suggested_pipeline`, `transformers` |
 | `_shapiro()` | `statistical_utils` | `target_analyzer/core`, `target_analyzer/statistical` |
 | `apply_multiple_testing_correction()` | `statistical_utils` | `comparison`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
 | `detectable_effect()` | `statistical_utils` | `results`, `target_analyzer/statistical` |

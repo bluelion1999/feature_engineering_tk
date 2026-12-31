@@ -1816,11 +1816,8 @@ class TestSuggestFeatureEngineeringEdgeCases:
         suggestions = analyzer.suggest_feature_engineering()
 
         assert isinstance(suggestions, list)
-        # Should suggest target encoding or grouping for high cardinality
-        high_card_suggestions = [s for s in suggestions if s['feature'] == 'high_card']
-        assert len(high_card_suggestions) > 0
-        assert any('target encode' in s['suggestion'].lower() or 'group' in s['suggestion'].lower()
-                   for s in high_card_suggestions)
+        # Encoding can't help if every row has its own value
+        assert [s['step'] for s in suggestions if s['feature'] == 'high_card'] == [('drop', ['high_card'])]
 
     def test_heavily_skewed_features(self):
         """Test with heavily skewed numeric features."""

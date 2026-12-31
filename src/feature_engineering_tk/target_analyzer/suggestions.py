@@ -5,23 +5,31 @@ Contains methods for suggesting feature transformations and ML models.
 """
 
 import logging
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
 from scipy import stats
 
 from .. import statistical_utils
-from .._columns import countable, to_floats
+from .._columns import countable, is_date, to_floats
+from .._operations import DATETIME_PARTS
 from ..constants import (
     ALPHA,
+    CROSS_VALIDATION_FOLDS,
+    HIGH_CARDINALITY_RATIO,
     LARGE_DATASET_ROWS,
     LOW_CARDINALITY,
     MANY_FEATURES,
     MEDIUM_CARDINALITY,
     SMALL_DATASET_ROWS,
+    SUGGESTED_DATE_PARTS,
 )
-from ..utils import get_feature_columns, get_numeric_columns
+from ..exceptions import ValidationError
+from ..pipeline import FeaturePipeline
+from ..transformers import Power
+from ..utils import check_whole_number, get_feature_columns, get_numeric_columns
+from .suggested_pipeline import keep_helpful, order_steps, without_information
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -100,6 +108,36 @@ def _binned_pvalue(x: pd.Series, y: pd.Series) -> float:
     return np.nan
 
 
+# What a suggestion is about: its category and the effort it takes
+SUGGESTION_KINDS = {
+    'transform': ('transformations', 'low'),
+    'polynomial': ('transformations', 'medium'),
+    'scale': ('scaling', 'low'),
+    'onehot': ('encoding', 'minimal'),
+    'target_encode': ('encoding', 'medium'),
+    'interaction': ('interactions', 'medium'),
+    'bin': ('binning', 'medium'),
+    'indicate_missing': ('missing_values', 'minimal'),
+    'datetime': ('dates', 'low'),
+    'drop': ('identifiers', 'minimal'),
+}
+
+
+def _power_step(values: pd.Series) -> Optional[Tuple]:
+    """Return a 'power' step for a skewed column, or None if its values are too far from 0 for it."""
+    try:
+        Power([values.name]).fit(values.to_frame())
+    except ValidationError as error:
+        logger.info(f"No pipeline step for the skewness of '{values.name}': {error}")
+        return None
+    return 'power', [values.name]
+
+
+def _changing_parts(dates: pd.Series) -> List[str]:
+    """Return the parts of dates that differ between rows, such as no hours for dates without a time."""
+    return [part for part in SUGGESTED_DATE_PARTS if DATETIME_PARTS[part](dates).nunique() > 1]
+
+
 class SuggestionsMixin:
     """
     Mixin providing feature engineering and model suggestions for TargetAnalyzer.
@@ -109,42 +147,6 @@ class SuggestionsMixin:
               self.analyze_feature_correlations, self.analyze_feature_target_relationship,
               self.get_task_info, self.get_class_imbalance_info, self.analyze_target_distribution
     """
-
-    def _categorize_suggestion(self, suggestion: Dict[str, Any]) -> str:
-        """Categorize a suggestion by its type."""
-        sugg_text = suggestion['suggestion'].lower()
-        if any(x in sugg_text for x in ['log', 'sqrt', 'polynomial', 'square', 'exponential']):
-            return 'transformations'
-        elif any(x in sugg_text for x in ['encode', 'one-hot', 'ordinal', 'target encode']):
-            return 'encoding'
-        elif any(x in sugg_text for x in ['scaler', 'scale', 'standardscaler', 'minmax']):
-            return 'scaling'
-        elif any(x in sugg_text for x in ['interaction', 'ratio']):
-            return 'interactions'
-        elif any(x in sugg_text for x in ['bin', 'categorical groups']):
-            return 'binning'
-        elif any(x in sugg_text for x in ['missing', 'indicator']):
-            return 'missing_values'
-        else:
-            return 'other'
-
-    def _get_effort(self, suggestion: Dict[str, Any]) -> str:
-        """Estimate effort level for a suggestion."""
-        sugg_text = suggestion['suggestion'].lower()
-        # Minimal effort operations
-        if any(x in sugg_text for x in ['one-hot', 'indicator']):
-            return 'minimal'
-        # Low effort operations
-        elif any(x in sugg_text for x in ['log', 'sqrt', 'scaler', 'standardscaler', 'minmax']):
-            return 'low'
-        # Medium effort operations
-        elif any(x in sugg_text for x in ['polynomial', 'bin', 'ordinal']):
-            return 'medium'
-        # Higher effort operations
-        elif any(x in sugg_text for x in ['target encode', 'interaction', 'group rare']):
-            return 'medium'
-        else:
-            return 'low'
 
     def suggest_feature_engineering(self, grouped: bool = False) -> Union[List[Dict[str, Any]], Dict[str, Any]]:
         """
@@ -156,6 +158,7 @@ class SuggestionsMixin:
         - Encoding approaches for categorical features
         - Interaction terms
         - Binning strategies
+        - Dates and identifiers
 
         Args:
             grouped: If True, returns structured dict with suggestions grouped by category.
@@ -163,11 +166,18 @@ class SuggestionsMixin:
 
         Returns:
             If grouped=False: List of dicts with 'feature', 'suggestion', 'reason',
-                             'priority', and 'effort' keys
+                             'priority', 'effort', 'category' and 'step' keys. 'step' is
+                             the FeaturePipeline step that does it, or None
             If grouped=True: Dict with 'summary', 'quick_wins', 'by_category', and
                             'all_suggestions' keys
         """
         suggestions = []
+
+        def suggest(kind: str, feature: Any, suggestion: str, reason: str, priority: str, step: Optional[Tuple]) -> None:
+            category, effort = SUGGESTION_KINDS[kind]
+            suggestions.append({'feature': feature, 'suggestion': suggestion, 'reason': reason, 'priority': priority,
+                                'effort': effort, 'category': category, 'step': step})
+
         features = get_feature_columns(self.df, exclude_columns=[self.target_column], numeric_only=False)
         numeric_features = get_numeric_columns(self.df, columns=features)
         categorical_features = [col for col in features if col not in numeric_features]
@@ -183,37 +193,28 @@ class SuggestionsMixin:
             if abs(skewness) > 1.0:
                 direction = "right" if skewness > 0 else "left"
                 transform = "log or sqrt" if skewness > 0 else "square or exponential"
-                suggestions.append({
-                    'feature': feature,
-                    'suggestion': f'Apply {transform} transformation',
-                    'reason': f'Feature is {direction}-skewed (skewness={skewness:.2f})',
-                    'priority': 'high' if abs(skewness) > 2 else 'medium'
-                })
+                suggest('transform', feature, f'Apply {transform} transformation',
+                        f'Feature is {direction}-skewed (skewness={skewness:.2f})',
+                        'high' if abs(skewness) > 2 else 'medium', _power_step(col_data))
 
             # Check for non-linear relationships with target (regression only)
             if self.task == 'regression':
                 fit = _curvature(self.df[feature], self.df[self.target_column])
                 if (fit is not None and fit['pvalue'] < self.CURVATURE_ALPHA and
                         fit['quadratic_r2'] > fit['linear_r2'] * self.NONLINEAR_IMPROVEMENT_THRESHOLD):
-                    suggestions.append({
-                        'feature': feature,
-                        'suggestion': 'Create polynomial features (squared, cubed)',
-                        'reason': (f"Non-linear relationship detected (R² {fit['quadratic_r2']:.3f} with a squared "
-                                   f"term, {fit['linear_r2']:.3f} without)"),
-                        'priority': 'high'
-                    })
+                    suggest('polynomial', feature, 'Create polynomial features (squared, cubed)',
+                            f"Non-linear relationship detected (R² {fit['quadratic_r2']:.3f} with a squared "
+                            f"term, {fit['linear_r2']:.3f} without)",
+                            'high', ('polynomial', [feature]))
 
             # Check range for scaling recommendation
             min_val, max_val = col_data.min(), col_data.max()
             value_range = max_val - min_val
 
             if value_range > 100:
-                suggestions.append({
-                    'feature': feature,
-                    'suggestion': 'Apply StandardScaler or MinMaxScaler',
-                    'reason': f'Large value range ({min_val:.1f} to {max_val:.1f})',
-                    'priority': 'medium'
-                })
+                suggest('scale', feature, 'Apply StandardScaler or MinMaxScaler',
+                        f'Large value range ({min_val:.1f} to {max_val:.1f})',
+                        'medium', ('scale', [feature]))
 
         # 2. Analyze categorical features
         for feature in categorical_features:
@@ -221,29 +222,37 @@ class SuggestionsMixin:
             if len(col_data) == 0:
                 continue
 
+            if is_date(col_data):
+                parts = _changing_parts(col_data)
+                if parts:
+                    suggest('datetime', feature, 'Create features from parts of the date',
+                            f"Models can't use dates. These parts differ between rows: {', '.join(parts)}",
+                            'high', ('datetime', [feature], {'features': parts}))
+                else:
+                    suggest('drop', feature, 'Drop',
+                            "Models can't use dates, and these all have the same year, month, day and hour",
+                            'high', ('drop', [feature]))
+                continue
+
             cardinality = countable(col_data).nunique()
+            if cardinality > MEDIUM_CARDINALITY and cardinality >= HIGH_CARDINALITY_RATIO * len(col_data):
+                suggest('drop', feature, 'Drop, or extract parts that repeat',
+                        f'Almost every row has its own value ({cardinality} unique values), as in an identifier',
+                        'high', ('drop', [feature]))
+                continue
 
             if cardinality <= LOW_CARDINALITY:
-                suggestions.append({
-                    'feature': feature,
-                    'suggestion': 'One-hot encode',
-                    'reason': f'Low cardinality ({cardinality} unique values)',
-                    'priority': 'high'
-                })
+                suggest('onehot', feature, 'One-hot encode',
+                        f'Low cardinality ({cardinality} unique values)',
+                        'high', ('onehot', [feature]))
             elif cardinality <= MEDIUM_CARDINALITY:
-                suggestions.append({
-                    'feature': feature,
-                    'suggestion': 'Target encode or ordinal encode',
-                    'reason': f'Medium cardinality ({cardinality} unique values)',
-                    'priority': 'medium'
-                })
+                suggest('target_encode', feature, 'Target encode or ordinal encode',
+                        f'Medium cardinality ({cardinality} unique values)',
+                        'medium', ('target_encode', [feature], {'task': self.task}))
             else:
-                suggestions.append({
-                    'feature': feature,
-                    'suggestion': 'Target encode or group rare categories',
-                    'reason': f'High cardinality ({cardinality} unique values)',
-                    'priority': 'high'
-                })
+                suggest('target_encode', feature, 'Target encode or group rare categories',
+                        f'High cardinality ({cardinality} unique values)',
+                        'high', ('target_encode', [feature], {'task': self.task}))
 
         # 3. Interaction terms (top correlated features)
         if len(numeric_features) >= 2 and self.task == 'regression':
@@ -252,12 +261,10 @@ class SuggestionsMixin:
                 related = statistical_utils.apply_multiple_testing_correction(corr_df['pvalue'].to_numpy())['reject']
                 top_features = corr_df[related].head(2)['feature'].tolist()
                 if len(top_features) >= 2:
-                    suggestions.append({
-                        'feature': ', '.join(map(str, top_features)),
-                        'suggestion': 'Create interaction terms (multiplication, ratios)',
-                        'reason': 'Both features are significantly correlated with the target',
-                        'priority': 'medium'
-                    })
+                    suggest('interaction', ', '.join(map(str, top_features)),
+                            'Create interaction terms (multiplication, ratios)',
+                            'Both features are significantly correlated with the target',
+                            'medium', ('polynomial', top_features, {'interaction_only': True}))
 
         # 4. Binning, for features whose ranges separate the classes although their averages don't
         if self.task == 'classification' and len(numeric_features) > 0:
@@ -270,12 +277,9 @@ class SuggestionsMixin:
                     useful = statistical_utils.apply_multiple_testing_correction(
                         pvalues.to_numpy(), alpha=self.BINNING_ALPHA)['reject']
                     for feature in pvalues[useful].sort_values(kind='stable').index[:3]:
-                        suggestions.append({
-                            'feature': feature,
-                            'suggestion': 'Bin into categorical groups',
-                            'reason': 'The classes have similar averages but are spread differently across its range',
-                            'priority': 'low'
-                        })
+                        suggest('bin', feature, 'Bin into categorical groups',
+                                'The classes have similar averages but are spread differently across its range',
+                                'low', ('bin', [feature]))
 
         # 5. Missing value patterns
         missing_info = self.df[features].isnull().sum()
@@ -284,17 +288,9 @@ class SuggestionsMixin:
         for feature in features_with_missing:
             missing_pct = (missing_info[feature] / len(self.df)) * 100
             if missing_pct > 5:
-                suggestions.append({
-                    'feature': feature,
-                    'suggestion': 'Create missing indicator flag',
-                    'reason': f'{missing_pct:.1f}% missing - missingness may be informative',
-                    'priority': 'medium' if missing_pct > 20 else 'low'
-                })
-
-        # Add effort and category to each suggestion
-        for sugg in suggestions:
-            sugg['effort'] = self._get_effort(sugg)
-            sugg['category'] = self._categorize_suggestion(sugg)
+                suggest('indicate_missing', feature, 'Create missing indicator flag',
+                        f'{missing_pct:.1f}% missing - missingness may be informative',
+                        'medium' if missing_pct > 20 else 'low', ('indicate_missing', [feature]))
 
         # Sort by priority
         priority_order = {'high': 0, 'medium': 1, 'low': 2}
@@ -329,6 +325,44 @@ class SuggestionsMixin:
             'by_category': by_category,
             'all_suggestions': suggestions
         }
+
+    def suggest_pipeline(self, check: bool = False, folds: int = CROSS_VALIDATION_FOLDS) -> FeaturePipeline:
+        """
+        Turn the suggestions into a FeaturePipeline that you can edit and fit.
+
+        The result has only numbers and no missing values, so any model can use it. Besides
+        the suggestions, it fills missing numbers and drops columns with only one value.
+
+        Args:
+            check: If True, keep missing value flags, transformations, polynomials, interactions
+                and bins only if they improve a linear model's predictions in cross-validation.
+                Other models, such as random forests, may benefit from other steps
+            folds: Number of cross-validation folds for check
+
+        Returns:
+            FeaturePipeline that isn't fitted yet. Its steps attribute is a list to change as you like
+
+        Raises:
+            ValidationError: If there are no features, or too few rows for check
+
+        Example:
+            >>> pipeline = TargetAnalyzer(train, 'churned').suggest_pipeline()
+            >>> X_train = pipeline.fit_transform(train.drop(columns='churned'), train['churned'])
+        """
+        check_whole_number('folds', folds, 2)
+        X = self.df.drop(columns=self.target_column)
+        if X.columns.empty:
+            raise ValidationError("There is no feature to build a pipeline for, only the target")
+        useless = without_information(X)
+        empty = [column for column in useless if X[column].isna().all()]
+        specs = [suggestion['step'] for suggestion in self.suggest_feature_engineering() if suggestion['step']]
+        # Whether a value is known can matter even if all known values are the same
+        specs = [spec for spec in specs if not set(spec[1]) & set(empty if spec[0] == 'indicate_missing' else useless)]
+        if useless:
+            specs.append(('drop', useless))
+        if check:
+            specs = keep_helpful(specs, X, self.df[self.target_column], self.task, folds)
+        return FeaturePipeline(order_steps(specs))
 
     def _get_model_attributes(self, model_name: str) -> Dict[str, str]:
         """Get training speed, memory, and interpretability for a model."""

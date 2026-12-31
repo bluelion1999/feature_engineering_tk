@@ -48,6 +48,7 @@ from .transformers import (
     Custom,
     Drop,
     FrequencyEncode,
+    GroupedOperation,
     GroupRare,
     Impute,
     IndicateMissing,
@@ -98,17 +99,20 @@ class CleanText(Operation):
         return Changes(replaced={column: result[column] for column in text})
 
 
-class Select(Operation):
+class Select(GroupedOperation):
     """
     Keep the most useful of its columns. Other columns are left alone.
 
     'variance' and 'correlation' only judge numeric columns, and keep the rest.
-    'importance' judges every column, and drops those that can't be scored.
+    'importance' and 'permutation' judge every column, and drop those that can't be scored.
+    'permutation' is slower but fairer, and with `groups` keeps the rows of one customer together.
     """
 
     def __init__(self, columns: Union[str, List[str]], method: str = 'importance', k: int = FEATURES_TO_KEEP,
-                 threshold: Optional[float] = None, task: str = 'auto', random_state: Optional[int] = RANDOM_STATE):
+                 threshold: Optional[float] = None, task: str = 'auto', random_state: Optional[int] = RANDOM_STATE,
+                 groups: Optional[str] = None):
         super().__init__(columns)
+        self.groups = groups
         self.method = method
         self.k = k
         self.threshold = threshold
@@ -119,6 +123,8 @@ class Select(Operation):
         check_choice(self.method, SELECTION_METHODS)
         check_choice(self.task, TASK_OPTIONS)
         check_whole_number('k', self.k, 1)
+        if self.groups is not None and self.method != 'permutation':
+            raise ValidationError("groups needs method='permutation'")
         if self.threshold is not None and (not isinstance(self.threshold, Number) or not self.threshold >= 0):
             raise ValidationError(f"threshold must be a number from 0 up, got {self.threshold!r}")
 
@@ -129,8 +135,9 @@ class Select(Operation):
         numeric = get_numeric_columns(X, columns)
         for column in numeric:
             reject_infinite(X[column], column)
-        judged = columns if self.method == 'importance' else numeric
-        kept = self._select(X[judged].reset_index(drop=True), X, y) if judged else []
+        judged = columns if self.method in ('importance', 'permutation') else numeric
+        used = judged if self.groups is None else [*judged, self.groups]
+        kept = self._select(X[used].reset_index(drop=True), X, y) if judged else []
         self.removed_ = [column for column in judged if column not in kept]
         logger.info(f"Selected {len(columns) - len(self.removed_)} of {len(columns)} columns "
                     f"by {self.method}")
@@ -153,6 +160,9 @@ class Select(Operation):
         selector = FeatureSelector(features.assign(**{name: target}), target_column=name)
         if self.method == 'correlation':
             return selector.select_by_correlation(threshold, task=task)
+        if self.method == 'permutation':
+            return selector.select_by_permutation(self.k, task, random_state=self.random_state,
+                                                  include_categorical=True, groups=self.groups)
         return selector.select_by_importance(self.k, task, random_state=self.random_state, include_categorical=True)
 
     @staticmethod
@@ -408,7 +418,8 @@ def build_step(spec: Any, X: Optional[pd.DataFrame] = None) -> Optional[Operatio
     """Create a step. For a column group, look its columns up in X, and return None if there are none."""
     name, columns, options = read_spec(spec)
     if isinstance(columns, str):
-        group, columns = columns, COLUMN_GROUPS[columns](X)
+        group = columns
+        columns = [column for column in COLUMN_GROUPS[group](X) if column != options.get('groups')]
         if not columns:
             logger.warning(f"Skipping step '{name}', because there are no '{group}' columns")
             return None

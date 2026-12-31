@@ -124,6 +124,7 @@ Create it with `FeatureSelector(df, target_column=None)`.
 - **`select_by_target_correlation(k=10, method='pearson', exclude_columns=None)`**: Select top k features most correlated with target.
 - **`select_by_statistical_test(k=10, task='classification', score_func=None, exclude_columns=None)`**: Select features using statistical tests.
 - **`select_by_importance(k=10, task='classification', n_estimators=100, random_state=42, exclude_columns=None, include_categorical=False)`**: Select features using random forest feature importance.
+- **`select_by_permutation(k=10, task='classification', n_estimators=100, random_state=42, exclude_columns=None, include_categorical=False, groups=None, folds=5, n_repeats=5)`**: Select features by how much worse a random forest predicts without them.
 - **`select_by_missing_values(threshold=0.5, exclude_columns=None)`**: Select features with missing values below threshold.
 - **`get_feature_importance_df(sort=True)`**: Get a dataframe of feature scores from the last selection method.
 - **`apply_selection(selected_features=None, keep_target=True)`**: Return a copy of the dataframe with only the selected features.
@@ -313,7 +314,7 @@ Learned by `fit()`:
 
 Replace each category with the average target of its training rows.
 
-Create it with `TargetEncode(columns, smoothing=10.0, folds=5, task='auto', random_state=42)`.
+Create it with `TargetEncode(columns, smoothing=10.0, folds=5, task='auto', random_state=42, groups=None)`.
 
 Options:
 
@@ -322,6 +323,7 @@ Options:
 - `folds`: How many parts to split the training rows into
 - `task`: 'classification', 'regression', or 'auto' to decide from the target
 - `random_state`: Seed for splitting the rows
+- `groups`: A column whose rows with the same value stay in the same fold, such as a customer number. Only used in training, and left in the data
 
 Learned by `fit()`:
 

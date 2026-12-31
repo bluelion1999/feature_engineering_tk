@@ -5,14 +5,16 @@ DataPreprocessor and FeatureEngineer apply them to the data they hold. Pipeline
 steps apply them to training data and keep the result for new data.
 """
 
-from typing import Any, Dict, List, NamedTuple
+from typing import Any, Dict, List, NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
+from sklearn.model_selection import GroupKFold, StratifiedGroupKFold
 from sklearn.preprocessing import MinMaxScaler, RobustScaler, StandardScaler
 
 from ._columns import is_infinite, to_floats
 from .constants import IQR_MULTIPLIER, ZSCORE_THRESHOLD
+from .exceptions import InsufficientDataError, ValidationError
 
 SCALERS = {'standard': StandardScaler, 'minmax': MinMaxScaler, 'robust': RobustScaler}
 
@@ -92,3 +94,42 @@ def missing_indicator(values: pd.Series) -> pd.Series:
 def aggregation_name(column: Any, group_by: List[Any], function: str) -> str:
     """Return the name of the column that holds a statistic of each row's group."""
     return f"{column}_{'_'.join(map(str, group_by))}_{function}"
+
+
+def assign_folds(rows: int, folds: int, seed: Optional[int], labels: Optional[np.ndarray] = None,
+                 groups: Optional[pd.Series] = None) -> np.ndarray:
+    """
+    Return a fold number for each row, at random.
+
+    Args:
+        rows: Number of rows
+        folds: Number of folds
+        seed: Seed for the random order
+        labels: The class of each row. If given, every fold gets a similar share of each class
+        groups: The group of each row, such as a customer. If given, a group is never split between folds
+
+    Raises:
+        ValidationError: If a row has no group
+        InsufficientDataError: If there are fewer groups than folds
+    """
+    random = np.random.RandomState(seed)
+    numbers = np.empty(rows, dtype=int)
+    if groups is None:
+        order = random.permutation(rows)
+        if labels is not None:
+            order = order[np.argsort(labels[order], kind='stable')]  # keeps the random order within a class
+        numbers[order] = np.arange(rows) % folds
+        return numbers
+
+    codes, names = pd.factorize(groups)
+    if (codes < 0).any():
+        raise ValidationError(f"The group is missing in {int((codes < 0).sum())} row(s) of column '{groups.name}'. "
+                              "Remove or fill them first")
+    if len(names) < folds:
+        raise InsufficientDataError(f"splitting the groups of '{groups.name}' into folds", required=folds,
+                                    actual=len(names))
+    codes = random.permutation(len(names))[codes]  # GroupKFold itself has no seed
+    splitter = GroupKFold(folds) if labels is None else StratifiedGroupKFold(folds, shuffle=True, random_state=random)
+    for number, (_, held_out) in enumerate(splitter.split(np.zeros(rows), labels, codes)):
+        numbers[held_out] = number
+    return numbers

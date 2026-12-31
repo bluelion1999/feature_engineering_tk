@@ -4,6 +4,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
+from joblib import parallel_backend
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.feature_selection import (
     SelectKBest,
@@ -14,11 +15,22 @@ from sklearn.feature_selection import (
     mutual_info_classif,
     mutual_info_regression,
 )
+from sklearn.inspection import permutation_importance
 
 from ._columns import is_numeric, to_floats
+from ._operations import assign_folds
 from .base import FeatureEngineeringBase
-from .constants import FEATURES_TO_KEEP, HIGH_CORRELATION, RANDOM_STATE, TASKS
-from .exceptions import ColumnNotFoundError, DataTypeError, InvalidMethodError, ValidationError
+from .constants import (
+    CROSS_VALIDATION_FOLDS,
+    FEATURES_TO_KEEP,
+    FOREST_TREES,
+    HIGH_CORRELATION,
+    MIN_THREADED_ROWS,
+    PERMUTATION_REPEATS,
+    RANDOM_STATE,
+    TASKS,
+)
+from .exceptions import ColumnNotFoundError, DataTypeError, InsufficientDataError, InvalidMethodError, ValidationError
 from .utils import encode_categories, get_feature_columns, get_numeric_columns, require_finite
 
 # Configure logging
@@ -64,6 +76,12 @@ def _check_k(k: Any) -> None:
 def _check_task(task: str) -> None:
     if task not in TASKS:
         raise InvalidMethodError(task, TASKS)
+
+
+def _forest(task: str, n_estimators: int, random_state: Optional[int]) -> Any:
+    """Return an unfitted random forest for the task."""
+    forest = RandomForestClassifier if task == 'classification' else RandomForestRegressor
+    return forest(n_estimators=n_estimators, random_state=random_state, n_jobs=-1)
 
 
 def _with_scores(scores: Dict[str, float]) -> List[str]:
@@ -400,7 +418,7 @@ class FeatureSelector(FeatureEngineeringBase):
 
     def select_by_importance(self, k: int = FEATURES_TO_KEEP,
                              task: str = 'classification',
-                             n_estimators: int = 100,
+                             n_estimators: int = FOREST_TREES,
                              random_state: Optional[int] = RANDOM_STATE,
                              exclude_columns: Optional[List[str]] = None,
                              include_categorical: bool = False) -> List[str]:
@@ -438,6 +456,106 @@ class FeatureSelector(FeatureEngineeringBase):
         """
         _check_k(k)
         _check_task(task)
+        X, y = self._model_data(exclude_columns, include_categorical)
+        if X.columns.empty:
+            return self._select_best({}, 'importance', k)
+
+        model = _forest(task, n_estimators, random_state).fit(X, y)
+        return self._select_best(dict(zip(X.columns, model.feature_importances_)), 'importance', k)
+
+    def select_by_permutation(self, k: int = FEATURES_TO_KEEP,
+                              task: str = 'classification',
+                              n_estimators: int = FOREST_TREES,
+                              random_state: Optional[int] = RANDOM_STATE,
+                              exclude_columns: Optional[List[str]] = None,
+                              include_categorical: bool = False,
+                              groups: Optional[str] = None,
+                              folds: int = CROSS_VALIDATION_FOLDS,
+                              n_repeats: int = PERMUTATION_REPEATS) -> List[str]:
+        """
+        Select features by how much worse a random forest predicts without them.
+
+        A forest learns from some of the rows. Then one feature at a time is shuffled
+        in the other rows, and its score is how much worse the predictions become.
+        select_by_importance() is faster, but overrates features with many different
+        values, even noise. This method doesn't.
+
+        The scores are the loss of ROC AUC for classification and of R-squared for
+        regression. A score near 0 means that the feature doesn't help. Features that
+        say the same share their importance, so remove copies first, for example with
+        select_by_correlation().
+
+        Missing values are treated as in select_by_importance().
+
+        Args:
+            k: Number of top features to select
+            task: 'classification' or 'regression', which decides the model used
+            n_estimators: Number of trees in each forest
+            random_state: Seed for the folds, the forests and the shuffling
+            exclude_columns: Columns to exclude. The target and groups are always excluded
+            include_categorical: As in select_by_importance()
+            groups: A column whose rows with the same value stay in the same fold, such as a
+                customer number, if several rows belong to one customer
+            folds: How many parts to split the rows into. Each is held out once
+            n_repeats: How often to shuffle each feature per fold
+
+        Returns:
+            List of selected feature names, most important first
+
+        Raises:
+            ValueError: If target_column is not set
+            ValidationError: If k, folds or n_repeats is not a valid whole number
+            ColumnNotFoundError: If the target or groups column is not in the dataframe
+            InsufficientDataError: If a class or the groups can't be split into folds
+            InfiniteValuesError: If a feature has infinite values
+
+        Example:
+            >>> selector = FeatureSelector(df, 'churned')
+            >>> selector.select_by_permutation(k=10, groups='customer_id')
+            >>> selector.get_feature_importance_df()
+        """
+        _check_k(k)
+        _check_task(task)
+        for name, value, lowest in (('folds', folds, 2), ('n_repeats', n_repeats, 1)):
+            if not isinstance(value, (int, np.integer)) or isinstance(value, bool) or value < lowest:
+                raise ValidationError(f"{name} must be a whole number from {lowest} up, got {value!r}")
+        if groups is not None:
+            if groups not in self.df.columns:
+                raise ColumnNotFoundError(groups, available_columns=list(self.df.columns))
+            exclude_columns = [*self._with_target(exclude_columns), groups]
+        X, y = self._model_data(exclude_columns, include_categorical)
+        if X.columns.empty:
+            return self._select_best({}, 'permutation', k)
+
+        labels = pd.factorize(y)[0] if task == 'classification' else None
+        group_values = None if groups is None else self.df.loc[self.df[self.target_column].notna(), groups]
+        numbers = assign_folds(len(X), folds, random_state, labels, group_values)
+        target = to_floats(y).to_numpy() if labels is None else labels
+        scoring = 'r2' if labels is None else 'roc_auc' if labels.max() < 2 else 'roc_auc_ovr'
+
+        losses = []
+        for fold in range(folds):
+            held_out = numbers == fold
+            if labels is not None and any(len(np.unique(part)) <= labels.max() for part in (
+                    labels[held_out], labels[~held_out])):
+                continue  # ROC AUC needs every class
+            model = _forest(task, n_estimators, random_state).fit(X[~held_out], target[~held_out])
+            model.set_params(n_jobs=1)  # many small predictions: starting threads for each takes longer
+            with parallel_backend('threading'):  # processes would each need a copy of the data
+                result = permutation_importance(model, X[held_out], target[held_out], scoring=scoring,
+                                                n_repeats=n_repeats, random_state=random_state,
+                                                n_jobs=-1 if held_out.sum() >= MIN_THREADED_ROWS else 1)
+            losses.append(result.importances_mean)
+        if not losses:
+            raise InsufficientDataError(f"{folds} folds that all hold every class of '{self.target_column}'",
+                                        required=folds, actual=int(np.bincount(labels).min()))
+        if len(losses) < folds:
+            logger.warning(f"Only {len(losses)} of {folds} folds hold every class. The scores come from those")
+        return self._select_best(dict(zip(X.columns, np.mean(losses, axis=0).tolist())), 'permutation', k)
+
+    def _model_data(self, exclude_columns: Optional[List[str]],
+                    include_categorical: bool) -> Tuple[pd.DataFrame, pd.Series]:
+        """Return the features as numbers, for scoring only, and the target, for the rows where it is known."""
         if self.target_column is None:
             raise ValueError("target_column must be specified for this method")
 
@@ -457,25 +575,14 @@ class FeatureSelector(FeatureEngineeringBase):
 
         if not feature_cols:
             logger.warning("No usable features available for importance-based selection")
-            self.selected_features = []
-            self._store_scores('importance', {})
-            return []
+            return X[[]], y
+        return pd.concat([_impute_medians(X[numeric_cols]), encoded], axis=1)[feature_cols], y
 
-        X = pd.concat([_impute_medians(X[numeric_cols]), encoded], axis=1)[feature_cols]
-
-        if task == 'classification':
-            model = RandomForestClassifier(n_estimators=n_estimators, random_state=random_state, n_jobs=-1)
-        else:
-            model = RandomForestRegressor(n_estimators=n_estimators, random_state=random_state, n_jobs=-1)
-
-        model.fit(X, y)
-        importances = dict(zip(feature_cols, model.feature_importances_))
-        selected = sorted(importances, key=lambda col: importances[col], reverse=True)[:k]
-
-        self._store_scores('importance', importances)
-        self.selected_features = selected
-
-        return selected
+    def _select_best(self, scores: Dict[str, float], score_type: str, k: int) -> List[str]:
+        """Store the scores and select the k features with the highest ones."""
+        self._store_scores(score_type, scores)
+        self.selected_features = sorted(scores, key=lambda col: scores[col], reverse=True)[:k]
+        return self.selected_features
 
     def select_by_missing_values(self, threshold: float = 0.5,
                                   exclude_columns: Optional[List[str]] = None) -> List[str]:

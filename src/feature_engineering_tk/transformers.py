@@ -31,7 +31,15 @@ from ._columns import (
     to_dense,
     with_fractions,
 )
-from ._operations import SCALERS, aggregation_name, iqr_limits, log_offset, missing_indicator, zscore_limits
+from ._operations import (
+    SCALERS,
+    aggregation_name,
+    assign_folds,
+    iqr_limits,
+    log_offset,
+    missing_indicator,
+    zscore_limits,
+)
 from .constants import (
     AGGREGATIONS,
     BINNING_STRATEGIES,
@@ -472,6 +480,19 @@ class Operation(DataFrameTransformer):
         check_columns(self.columns)
         require_columns(X, self.columns)
         return list(self.columns)
+
+
+class GroupedOperation(Operation):
+    """Base class: an operation with an option `groups`, a column whose equal values mark rows that belong together."""
+
+    def _find_columns(self, X):
+        found = super()._find_columns(X)
+        if self.groups is None:
+            return found
+        require_columns(X, [self.groups])
+        if self.groups in found and not isinstance(self.columns, str):
+            raise ValidationError(f"Column '{self.groups}' can't be one of the columns and define the groups")
+        return [column for column in found if column != self.groups]
 
 
 def is_number(value: Any) -> bool:
@@ -1054,13 +1075,16 @@ class FrequencyEncode(Operation):
         return Changes(new=new, removed=self.columns_)
 
 
-class TargetEncode(Operation):
+class TargetEncode(GroupedOperation):
     """
     Replace each category with the average target of its training rows.
 
     A row's own target must not be part of its value, or a model would learn to
     trust the leak. Training rows are therefore split into folds, and each is
     encoded from the other folds. New rows use all of the training data.
+
+    If several rows belong to the same customer or patient, name that column in
+    `groups`. Otherwise, a customer's other rows can give away the target.
 
     Averages are pulled towards the overall average, as if every category had
     `smoothing` more rows with exactly that value.
@@ -1071,6 +1095,8 @@ class TargetEncode(Operation):
         folds: How many parts to split the training rows into
         task: 'classification', 'regression', or 'auto' to decide from the target
         random_state: Seed for splitting the rows
+        groups: A column whose rows with the same value stay in the same fold, such as a customer number.
+            Only used in training, and left in the data
 
     Attributes:
         overall_: The overall average, one per new column
@@ -1079,8 +1105,9 @@ class TargetEncode(Operation):
     """
 
     def __init__(self, columns: Union[str, List[str]], smoothing: float = 10.0, folds: int = 5, task: str = 'auto',
-                 random_state: Optional[int] = RANDOM_STATE):
+                 random_state: Optional[int] = RANDOM_STATE, groups: Optional[str] = None):
         super().__init__(columns)
+        self.groups = groups
         self.smoothing = smoothing
         self.folds = folds
         self.task = task
@@ -1096,7 +1123,7 @@ class TargetEncode(Operation):
         targets = self._targets(X, y)  # one column of numbers per output
         self.overall_ = targets.mean(axis=0)
         self.categories_, self.averages_ = {}, {}
-        folds = self._assign_folds(targets)
+        folds = self._assign_folds(targets, X)
 
         encoded = {}
         for column in columns:
@@ -1132,14 +1159,13 @@ class TargetEncode(Operation):
             averages = (sums + self.smoothing * self.overall_) / counts
         return np.where(counts > 0, averages, self.overall_)
 
-    def _assign_folds(self, targets: np.ndarray) -> np.ndarray:
-        """Split rows into folds at random, with the classes spread evenly."""
-        order = np.random.RandomState(self.random_state).permutation(len(targets))
+    def _assign_folds(self, targets: np.ndarray, X: pd.DataFrame) -> np.ndarray:
+        """Return the fold of each row."""
+        labels = None
         if self.classes_ is not None:
-            order = order[np.lexsort(targets[order].T)]  # keeps the random order within a class
-        folds = np.empty(len(targets), dtype=int)
-        folds[order] = np.arange(len(targets)) % self.folds
-        return folds
+            labels = targets.argmax(axis=1) if targets.shape[1] > 1 else targets[:, 0]
+        groups = None if self.groups is None else X[self.groups]
+        return assign_folds(len(targets), self.folds, self.random_state, labels, groups)
 
     def _encoded(self, encoded: Dict[str, np.ndarray]) -> Changes:
         new = {}

@@ -49,9 +49,13 @@ selector.select_by_correlation(threshold=0.9, task='classification')
 selector.select_by_target_correlation(k=10, method='spearman')
 selector.select_by_statistical_test(k=10, task='classification', score_func='f_classif')
 selector.select_by_importance(k=10, task='classification', include_categorical=True)
+selector.select_by_permutation(k=10, task='classification', include_categorical=True)
 
 final = selector.apply_selection()  # last selection, plus the target
 ```
 
+- **Forest importance overrates columns with many different values.** In a test with a weak yes/no feature and pure noise, it ranked noise first in 20 of 20 runs. `select_by_permutation()` measures how much worse predictions for held-out rows become when a column is shuffled, so noise scores about 0. It is slower.
+- **Copies share their permutation importance,** and can all look useless. Remove them first with `select_by_correlation()`.
+- **Several rows per customer?** Pass `groups='customer_id'` to `select_by_permutation()`. Otherwise it can reward columns that only recognize the customer.
 - **Variance depends on units.** A threshold above 0 can drop useful features measured on a small scale.
 - **Missing data:** rows without a target are ignored, and missing numeric values are filled with the median, for scoring only.

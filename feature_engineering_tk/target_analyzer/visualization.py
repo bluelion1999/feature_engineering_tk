@@ -13,10 +13,15 @@ import logging
 from typing import List, Optional
 from scipy import stats
 
-from ..exceptions import InvalidMethodError
-from ..utils import validate_columns
+from ..exceptions import DataTypeError, InvalidMethodError
+from ..utils import validate_columns, without_infinite
+
 # Configure logging
 logger = logging.getLogger(__name__)
+
+# What pandas' infer_dtype() calls columns that have quartiles. Booleans and text have none
+NUMBER_KINDS = ('integer', 'floating', 'mixed-integer-float', 'decimal')
+BOX_PLOT_KINDS = NUMBER_KINDS + ('timedelta', 'timedelta64', 'empty')
 
 
 class VisualizationMixin:
@@ -73,7 +78,7 @@ class VisualizationMixin:
 
     def plot_target_distribution(self, figsize: tuple = (12, 5), show: bool = True) -> Optional[Figure]:
         """
-        Plot target distribution for regression tasks.
+        Plot target distribution for regression tasks. Infinite values are left out, with a warning.
 
         Args:
             figsize: Figure size as (width, height)
@@ -86,7 +91,7 @@ class VisualizationMixin:
             logger.warning("plot_target_distribution() is only available for regression tasks")
             return None
 
-        target = self.df[self.target_column].dropna()
+        target = without_infinite(self.df[[self.target_column]], [self.target_column])[self.target_column].dropna()
 
         if len(target) == 0:
             logger.warning("No data available for plotting")
@@ -121,17 +126,21 @@ class VisualizationMixin:
         """
         Plot feature distribution by class (classification only).
 
+        Infinite values are left out, with a warning.
+
         Args:
             feature: Feature column name
-            plot_type: Type of plot ('box', 'violin', 'hist')
+            plot_type: Type of plot ('box', 'violin', 'hist'). A box plot needs numbers.
             figsize: Figure size as (width, height)
             show: If True, display the plot. Default True.
 
         Returns:
             matplotlib.figure.Figure: The figure object, or None if not classification
+            or there is nothing to plot
 
         Raises:
             InvalidMethodError: If plot_type is not recognized
+            DataTypeError: If plot_type is 'box' and the feature doesn't hold numbers
         """
         plot_types = ['box', 'violin', 'hist']
         if plot_type not in plot_types:
@@ -145,16 +154,32 @@ class VisualizationMixin:
             logger.warning(f"Feature '{feature}' not found in dataframe")
             return None
 
+        kind = pd.api.types.infer_dtype(self.df[feature].dropna().astype(object), skipna=True)
+        if plot_type == 'box' and kind not in BOX_PLOT_KINDS:
+            raise DataTypeError(feature, "numbers, or use plot_type='hist'", str(self.df[feature].dtype))
+
+        data = without_infinite(self.df, [feature])
+        if data[feature].isna().all():
+            logger.warning("No data available for plotting")
+            return None
+
+        plain = isinstance(data[feature].dtype, np.dtype) and data[feature].dtype != object
+        if kind in NUMBER_KINDS and not plain:
+            # Older versions of seaborn can't plot nullable and object columns
+            data = data.copy()
+            data[feature] = data[feature].astype(object).where(data[feature].notna(), np.nan).astype(float)
+
         fig, ax = plt.subplots(figsize=figsize)
 
         if plot_type == 'box':
-            self.df.boxplot(column=feature, by=self.target_column, ax=ax)
+            data.boxplot(column=feature, by=self.target_column, ax=ax)
             ax.set_title(f'Box Plot: {feature} by {self.target_column}')
         elif plot_type == 'violin':
-            sns.violinplot(data=self.df, x=self.target_column, y=feature, ax=ax)
+            # seaborn can't handle repeated index labels
+            sns.violinplot(data=data.reset_index(drop=True), x=self.target_column, y=feature, ax=ax)
             ax.set_title(f'Violin Plot: {feature} by {self.target_column}')
         elif plot_type == 'hist':
-            known = self.df[[feature, self.target_column]].dropna()
+            known = data[[feature, self.target_column]].dropna()
             bins = 20
             if pd.api.types.is_numeric_dtype(known[feature]) and len(known):
                 # The same bins for every class, so that bar heights can be compared
@@ -178,6 +203,8 @@ class VisualizationMixin:
                                max_features: int = 6, figsize: tuple = (15, 10), show: bool = True) -> Optional[Figure]:
         """
         Create scatter plots of features vs target (regression only).
+
+        Infinite values are left out, with a warning.
 
         Args:
             features: List of features to plot. If None, uses top correlated features.
@@ -221,7 +248,8 @@ class VisualizationMixin:
 
         for idx, feature in enumerate(features):
             ax = axes[idx]
-            known = self.df[[feature, self.target_column]].dropna()
+            pair = [feature, self.target_column]
+            known = without_infinite(self.df[pair], pair).dropna()
             if len(known) > 0:
                 ax.scatter(known[feature], known[self.target_column],
                           alpha=0.5)
@@ -252,7 +280,7 @@ class VisualizationMixin:
 
     def plot_residuals(self, predictions: 'pd.Series', figsize: tuple = (12, 5), show: bool = True) -> Optional[Figure]:
         """
-        Plot residual analysis (regression only).
+        Plot residual analysis (regression only). Infinite values are left out, with a warning.
 
         Args:
             predictions: Predicted target values. A Series is matched by index, and may
@@ -272,7 +300,11 @@ class VisualizationMixin:
             return None
 
         actual, pred = self._match_predictions(predictions)
-        residuals = actual - pred
+        points = without_infinite(pd.DataFrame({'prediction': pred, 'residual': actual - pred}), ['prediction', 'residual'])
+        if points.empty:
+            logger.warning("No data available for plotting")
+            return None
+        pred, residuals = points['prediction'], points['residual']
 
         fig, axes = plt.subplots(1, 2, figsize=figsize)
 

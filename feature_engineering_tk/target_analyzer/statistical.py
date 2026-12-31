@@ -14,7 +14,7 @@ from scipy.stats import chi2_contingency, f_oneway, pearsonr, spearmanr
 from sklearn.feature_selection import mutual_info_classif, mutual_info_regression
 from sklearn.metrics import r2_score
 
-from ..utils import encode_categories, get_feature_columns, get_numeric_columns
+from ..utils import countable, encode_categories, get_feature_columns, get_numeric_columns
 from ..exceptions import InvalidMethodError
 from .. import statistical_utils
 
@@ -237,7 +237,7 @@ class StatisticalMixin:
                         # Chi-square test for categorical feature vs categorical target
                         # crosstab() can't handle repeated index labels
                         rows = self.df[[feature, self.target_column]].reset_index(drop=True)
-                        contingency_table = pd.crosstab(rows[feature], rows[self.target_column])
+                        contingency_table = pd.crosstab(countable(rows[feature]), rows[self.target_column])
 
                         result_dict = {'feature': feature}
                         warnings_list = []

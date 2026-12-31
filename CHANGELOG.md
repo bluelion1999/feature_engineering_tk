@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Plots failed on infinite values:** `plot_distributions()`, `plot_target_distribution()` and histograms from `plot_feature_by_class()`. All distribution, scatter and residual plots now leave such rows out, with a warning.
+- **`plot_feature_by_class()`:**
+  - Box plots of columns that don't hold numbers failed with an unclear error and left an empty figure open. They now raise `DataTypeError`.
+  - Violin plots crashed when rows shared index labels.
+  - A feature without any values gives a warning and `None` instead of an empty plot.
+- **Two warnings from pandas 3.1** about features that pandas will remove, in `create_datetime_features()` and `TargetAnalyzer`. Columns of dictionaries or lists are now tested against a class target by their text.
+
 ## [3.2.0] - 2026-12-30
 
 Some fixes change results, so compare before you upgrade a model in production:

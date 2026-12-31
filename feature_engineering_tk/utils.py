@@ -384,3 +384,18 @@ def countable(data: Union[pd.Series, pd.DataFrame]) -> Union[pd.Series, pd.DataF
     if all(new is old for new, old in zip(values, data)):
         return data
     return pd.Series(values, index=data.index, name=data.name, dtype=object)
+
+
+def without_infinite(df: pd.DataFrame, columns: List[Any]) -> pd.DataFrame:
+    """
+    Return the rows of df without infinite values in the given columns, for plotting.
+
+    Logs a warning with the number of rows left out. Missing values are kept.
+    """
+    infinite = np.zeros(len(df), dtype=bool)
+    for column in columns:
+        found = countable(df[column]).isin([np.inf, -np.inf]).to_numpy(dtype=bool)
+        if found.any():
+            logger.warning(f"Leaving out {found.sum()} row(s) with infinite values in '{column}' from the plot")
+        infinite |= found
+    return df[~infinite] if infinite.any() else df

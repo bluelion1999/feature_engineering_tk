@@ -14,7 +14,8 @@ from .utils import (
     validate_numeric_columns,
     get_numeric_columns,
     get_string_columns,
-    countable
+    countable,
+    without_infinite
 )
 
 # Configure logging
@@ -566,7 +567,7 @@ class DataAnalyzer(FeatureEngineeringBase):
     def plot_distributions(self, columns: Optional[List[str]] = None, figsize: tuple = (15, 10),
                           show: bool = True) -> Optional[Figure]:
         """
-        Plot distributions for numeric columns.
+        Plot distributions for numeric columns. Infinite values are left out, with a warning.
 
         Args:
             columns: List of columns to plot. If None, plots all numeric columns.
@@ -593,7 +594,7 @@ class DataAnalyzer(FeatureEngineeringBase):
 
         for idx, col in enumerate(columns):
             if idx < len(axes):
-                self.df[col].hist(bins=30, ax=axes[idx], edgecolor='black')
+                without_infinite(self.df[[col]], [col])[col].hist(bins=30, ax=axes[idx], edgecolor='black')
                 axes[idx].set_title(f'Distribution of {col}')
                 axes[idx].set_xlabel(col)
                 axes[idx].set_ylabel('Frequency')

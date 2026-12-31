@@ -25,7 +25,7 @@ Create it with `DataAnalyzer(df)`.
 - **`suggest_binning(max_bins=10, min_unique=20)`**: Suggest binning strategies for numeric columns.
 - **`plot_missing_values(figsize=(12, 6), show=True)`**: Visualize missing values.
 - **`plot_correlation_heatmap(figsize=(10, 8), method='pearson', annot=True, show=True)`**: Plot correlation heatmap.
-- **`plot_distributions(columns=None, figsize=(15, 10), show=True)`**: Plot distributions for numeric columns.
+- **`plot_distributions(columns=None, figsize=(15, 10), show=True)`**: Plot distributions for numeric columns. Infinite values are left out, with a warning.
 
 ## TargetAnalyzer
 
@@ -48,10 +48,10 @@ Create it with `TargetAnalyzer(df, target_column, task='auto')`.
 - **`calculate_vif(feature_columns=None)`**: Calculate Variance Inflation Factor for multicollinearity detection.
 - **`generate_recommendations(quality=None, mi_df=None, vif_df=None)`**: Generate actionable recommendations based on analysis.
 - **`plot_class_distribution(figsize=(10, 6), show=True)`**: Plot class distribution for classification tasks.
-- **`plot_target_distribution(figsize=(12, 5), show=True)`**: Plot target distribution for regression tasks.
+- **`plot_target_distribution(figsize=(12, 5), show=True)`**: Plot target distribution for regression tasks. Infinite values are left out, with a warning.
 - **`plot_feature_by_class(feature, plot_type='box', figsize=(10, 6), show=True)`**: Plot feature distribution by class (classification only).
 - **`plot_feature_vs_target(features=None, max_features=6, figsize=(15, 10), show=True)`**: Create scatter plots of features vs target (regression only).
-- **`plot_residuals(predictions, figsize=(12, 5), show=True)`**: Plot residual analysis (regression only).
+- **`plot_residuals(predictions, figsize=(12, 5), show=True)`**: Plot residual analysis (regression only). Infinite values are left out, with a warning.
 - **`generate_full_report(check_assumptions=True, report_effect_sizes=True, correct_multiple_tests=True, alpha=0.05)`**: Generate complete analysis report with all metrics in structured format.
 - **`export_report(filepath, format='html', **report_kwargs)`**: Export comprehensive analysis report to file.
 - **`suggest_feature_engineering(grouped=False)`**: Analyze features and generate intelligent feature engineering suggestions.

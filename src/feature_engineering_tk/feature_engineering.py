@@ -291,8 +291,8 @@ class FeatureEngineer(FeatureEngineeringBase):
             if dummy_na:
                 categories.append('nan')
             encoders[f"{col}_onehot"] = None
-            named = dummies.columns.str.endswith('.0')  # all but the last one, which is for missing values
-            if dummy_na and is_numeric(df_result[col]) and named.any() and named[:-1].all():
+            values = dummies.columns[:-1]  # the last one is for missing values
+            if dummy_na and is_numeric(df_result[col]) and len(values) and all(str(name).endswith('.0') for name in values):
                 warn_about_4_0(f"the new columns of '{col}' will have names such as '{col}_1' instead of '{col}_1.0'. For "
                                "the new names, convert whole numbers with astype('Int64') first")
             if categories:

@@ -376,6 +376,28 @@ Options:
 - **`quick_analysis(df)`**: Perform a quick comprehensive analysis of a dataframe.
 - **`select_features_auto(df, target_column, task='classification', max_features=20, variance_threshold=0.0, correlation_threshold=0.9, include_categorical=True)`**: Automatically select features using a 3-step pipeline: variance thresholding, correlation filtering, and importance-based selection.
 
+## GroupComparison
+
+Whether groups differ, which ones, and by how much.
+
+Attributes:
+
+- `values`: The numeric column that is compared
+- `by`: The column that defines the groups
+- `test_type`: The test for any difference between the groups
+- `statistic`: Its statistic
+- `pvalue`: Its p-value
+- `effect_size`: Eta-squared, or epsilon-squared for the Kruskal-Wallis test
+- `effect_interpretation`: The effect size in words
+- `assumptions_met`: Whether every group is large, looks normal, and has a similar variance
+- `warnings`: What to be careful about
+- `groups`: Rows, mean, median and standard deviation of each group
+- `pairs_method`: The method for the pairs: 'tukey', 'games_howell' or 'dunn'
+- `pairs`: One row per pair of groups, as from statistical_utils.compare_pairs()
+
+- **`to_frame()`**: Get the comparison of every pair of groups.
+- **`to_dict()`**: Get everything as plain Python values, for example for JSON.
+
 ## statistical_utils
 
 - **`check_normality(data, method='shapiro', alpha=0.05)`**: Test normality assumption using Shapiro-Wilk or other tests.

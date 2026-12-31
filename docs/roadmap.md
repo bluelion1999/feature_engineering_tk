@@ -6,48 +6,114 @@ What is planned after 3.2, in order. Plans can change, and nothing here has a da
 |---|---|---|
 | [3.3](#33-complete-the-pipeline) | Do everything in one pipeline | No |
 | [3.4](#34-trustworthy-comparisons) | Trust results on new data and between groups | No |
-| [3.5](#35-from-analysis-to-features) | Turn analysis into features, on larger data | No, but it warns about 4.0 |
+| [3.5](#35-from-analysis-to-features) | Turn analysis into features | No, but it warns about 4.0 |
 | [4.0](#40-cleaner-defaults) | Fix defaults that surprise people | Yes |
 
-Bug fixes don't wait for these. They go into patch releases such as 3.2.2.
+Each version has a **core**, which must be finished before it ships, and **extras**, which move to the next version if they aren't ready. Size compares the work: S is one method or option, M touches several parts, and L is a new area. Bug fixes don't wait: they go into patch releases such as 3.2.2.
+
+The code below shows the intended use. None of it works yet, and names can change.
+
+## Why these first
+
+Measured with `python -m benchmarks.roadmap_evidence`, on made-up data where the right answer is known:
+
+| Problem | Result | Planned |
+|---|---|---|
+| Choosing features before splitting the data | Pure noise predicts with 83% accuracy. Chosen inside each fold, it's 52% | `select` step, 3.3 |
+| Months as numbers in a linear model | Explain 1% of a yearly pattern. Sine and cosine explain 66% | Cyclical dates, 3.3 |
+| 1,000 one-hot columns for 20,000 rows | 160 MB, where 20 MB is enough | Compact columns, 3.3 |
+| Forest importance | Ranks noise above a real yes/no feature in 20 of 20 runs. Permutation importance does in 2 | Permutation importance, 3.4 |
+| Target encoding with several rows per customer | 100% accuracy in training, 50% for new customers | Groups, 3.4 |
+| Significance in 500,000 rows | A shift of 0.01 standard deviations has p = 0.00000003 | Effect sizes for changes, 3.4 |
 
 ## 3.3: complete the pipeline
 
 `FeaturePipeline` is the only safe way to treat new data like the training data, but some work still has to happen outside it.
 
-- **Feature selection step:** choose columns in training by variance, correlation or importance, and keep the same ones for new data. Selecting on all the data before splitting makes test scores look better than they are.
-- **Text cleaning step:** the `clean_string_columns()` operations, so that `'NYC '` and `'nyc'` are one category in new data too.
-- **Cyclical dates:** sine and cosine of hour, weekday and month, so that December is next to January.
-- **`power` step:** Yeo-Johnson, which handles the negative numbers that `log` and `sqrt` can't.
-- **`frequency_encode` step:** how common a category is. It needs no target.
-- **Impute by group:** for example, the median income of each city, with the overall median for new cities.
-- **`describe()`:** a readable list of what each step learned.
+```python
+pipeline = FeaturePipeline([
+    ('clean_text', ['city'], {'operations': ['strip', 'lower']}),
+    ('impute', ['income'], {'strategy': 'median', 'group_by': 'city'}),
+    ('datetime', ['signup'], {'features': ['month'], 'cyclical': True}),
+    ('scale', 'numeric', {}),
+    ('select', 'all', {'method': 'importance', 'k': 20}),
+])
+GridSearchCV(make_pipeline(pipeline, model), {'featurepipeline__select__k': [10, 20, 40]})
+```
 
-Small corrections:
+| Core | What it does | Size |
+|---|---|---|
+| `select` step | Chooses columns in training by variance, correlation or importance, and keeps the same ones for new data | M |
+| Column groups | `'numeric'`, `'text'`, `'datetime'` or `'all'` instead of a list, decided in training | S |
+| Tuning one option | `GridSearchCV` can change `select__k`. Today it can only swap the whole list of steps. Repeated steps need a rule for their names | M |
+| `clean_text` step | The `clean_string_columns()` operations, so `'NYC '` and `'nyc'` are one category in new data too | S |
+| Impute by group | For example, the median income of each city, and the overall median for new cities | S |
+| Cyclical dates | Sine and cosine of hour, weekday and month, so December is next to January | S |
 
-- Replacing outliers with the median ignores infinite values.
-- The `datetime` step rejects whole numbers in object columns, as it does for number columns.
+| Extras | What it does | Size |
+|---|---|---|
+| `custom` step | Your own function. It must be a named function, or the pipeline can't be saved | S |
+| `power` step | Yeo-Johnson, which handles the negative numbers that `log` and `sqrt` can't | S |
+| `frequency_encode` step | How common a category is. Needs no target | S |
+| Compact one-hot columns | An option to use one byte per value | S |
+| `describe()` | A readable list of what each step learned | S |
+| Version check | A saved pipeline remembers its library versions, and warns when loaded with others | S |
 
-**Done when** the tutorial notebook goes from raw data to a model using only a pipeline after the train/test split.
+Small corrections: replacing outliers with the median ignores infinite values, and the `datetime` step rejects whole numbers in object columns, as it does for number columns.
+
+**Main risk:** `select` with importance needs numbers, so it must come after encoding. Its error message has to say so.
+
+**Done when** the tutorial notebook goes from raw data to a model using only a pipeline after the split, and a test shows that `select` finds nothing in pure noise.
 
 ## 3.4: trustworthy comparisons
 
-- **Compare two datasets:** find columns whose distribution changed between training and new data, with an effect size as well as a corrected p-value. In large data, tiny changes are significant.
-- **Which groups differ:** follow-up tests after ANOVA (Tukey), Welch's ANOVA (Games-Howell) and Kruskal-Wallis (Dunn). Today you only learn that some group differs.
-- **Small tables:** Fisher's exact test for 2x2 tables whose expected counts are too low for chi-square. Today there is only a warning.
-- **Permutation importance:** random forest importance favors columns with many distinct values. This doesn't, if measured on held-out rows.
-- **Selection stability:** how often a feature is chosen when the data is resampled.
-- **Related rows:** let `target_encode` keep rows of one customer or patient in the same fold, to prevent leaks between them.
+```python
+changes = compare_datasets(train, new)  # column, test, effect size, corrected p-value, verdict
+TargetAnalyzer(df, 'plan').compare_groups('income')  # which plans differ, and by how much
+FeatureSelector(df, 'churned').select_by_permutation(k=10)
+pipeline.fit_transform(X, y, groups=df['customer_id'])
+```
 
-**Done when** each new test has a simulation in `tests/test_calibration.py` showing its error rate.
+| Core | What it does | Size |
+|---|---|---|
+| `compare_datasets()` | Finds columns that changed: values, missing share, new categories. The verdict uses the size of the change, not only the p-value | L |
+| Which groups differ | Follow-up tests after ANOVA (Tukey), Welch's ANOVA (Games-Howell) and Kruskal-Wallis (Dunn). Today you only learn that some group differs | M |
+| Permutation importance | Measured on held-out rows, so columns with many values get no advantage | M |
+| Groups in `target_encode` | Rows of one customer or patient stay in the same fold | M |
+
+| Extras | What it does | Size |
+|---|---|---|
+| Selection stability | How often a feature is chosen when the data is resampled | M |
+| Intervals for effect sizes | For Cohen's d, eta squared and Cramér's V | M |
+| Detectable effect | The smallest difference your number of rows could find, so "not significant" isn't read as "no effect" | S |
+| Patterns in missing values | Whether values are missing more often for some groups or target values | S |
+| Overlap check | Rows or customers that are in both training and test data | S |
+
+**Main risk:** more tests mean more ways to be wrong. No test ships without a simulation in `tests/test_calibration.py`.
+
+**Done when** each new test keeps its error rate in simulations, and `compare_datasets()` doesn't raise an alarm for the tiny shift in the table above.
 
 ## 3.5: from analysis to features
 
-- **`suggest_pipeline()`:** turn the output of `suggest_feature_engineering()` into a `FeaturePipeline` you can edit and fit.
-- **Time-ordered data:** lags, rolling averages and time since the last event, per group and only from earlier rows.
-- **Plots in HTML reports:** `export_report()` adds the plots that already exist.
-- **Larger data:** an optional row limit for slow analyses, stated in the report. Text columns with very many distinct values take about a minute at 200,000 rows today.
-- **Warnings for 4.0:** every change below that can be detected gives a `FutureWarning` with the replacement.
+```python
+pipeline = TargetAnalyzer(train, 'churned').suggest_pipeline()  # a FeaturePipeline you can edit
+features = create_time_features(df, time='date', group='store', lags=[1, 7], windows=[7, 28])
+```
+
+| Core | What it does | Size |
+|---|---|---|
+| `suggest_pipeline()` | Turns the output of `suggest_feature_engineering()` into a pipeline to edit and fit. The suggestions are text today, so they first need to name their step and options | L |
+| Time-ordered data | Lags, rolling averages and time since the last event, per group and only from earlier rows | L |
+| Plots in HTML reports | `export_report()` adds the plots that already exist, inside the one file | M |
+| Warnings for 4.0 | A `FutureWarning` with the replacement, for every change below that can be detected | M |
+
+| Extras | What it does | Size |
+|---|---|---|
+| Check suggestions | Keep a suggested step only if it helps a simple model in cross-validation | M |
+| Row limit | For slow analyses, stated in the report. Text columns with very many distinct values take about a minute at 200,000 rows today | M |
+| Watch new data | A pipeline stores a summary of its training data, so `compare_datasets()` works without the original | M |
+
+**Main risk:** time features leak easily. Tests must show that changing a later row never changes an earlier one.
 
 **Done when** code that runs on 3.5 without warnings needs only the 4.0 changes that no warning can detect, and the upgrade guide lists those.
 
@@ -68,11 +134,19 @@ Possible, not certain. It only makes sense if these together are worth one round
 
 **Done when** the upgrade guide covers every row, and both notebooks run on 4.0.
 
+## Alongside every version
+
+- **Test what we promise:** CI doesn't test the oldest supported library versions, or Python 3.13 and later. Both are only tested by hand.
+- **Type hints for users:** the code has type hints, but without a `py.typed` file, editors and type checkers can ignore them.
+- **Speed:** compare `benchmarks/benchmark_suite.py` with the last release before each new one.
+- **Compare with the last release:** run the same inputs through both versions and explain every difference. For 3.2.1 this found side effects that the tests had missed.
+
 ## Not planned
 
 - **Training or tuning models:** scikit-learn does this. The toolkit stops at features and advice.
 - **Other table libraries**, such as Polars or Spark: it would mean a second version of nearly everything.
 - **Dashboards:** reports stay files that you can share.
+- **Fisher's exact test for small tables:** in our check, chi-square without Yates' correction gave 3.6% false alarms at the 5% level, so it wasn't the problem we expected.
 
 ## Suggest a change
 

@@ -12,6 +12,7 @@ ROOT = Path(__file__).parent.parent
 DOCS = ROOT / 'docs'
 EXECUTABLE = [ROOT / 'README.md'] + sorted((DOCS / 'guides').glob('*.md'))
 LINKED = [ROOT / 'README.md', ROOT / 'CLAUDE.md', ROOT / 'CONTRIBUTING.md', DOCS / 'README.md', DOCS / 'upgrading.md',
+          DOCS / 'roadmap.md',
           *sorted((DOCS / 'guides').glob('*.md')), *sorted((DOCS / 'development').glob('*.md'))]
 REPO_URL = 'https://github.com/bluelion1999/feature_engineering_tk/blob/master/'
 

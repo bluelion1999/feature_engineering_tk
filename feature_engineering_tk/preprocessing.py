@@ -31,6 +31,8 @@ from .data_analysis import DataAnalyzer
 # Configure logging
 logger = logging.getLogger(__name__)
 
+PUNCTUATION = re.compile(r'[^\w\s]+')
+
 
 def _fill_numbers(df: pd.DataFrame, fill_values: pd.Series) -> None:
     """Fill missing numbers in df, one value per column."""
@@ -116,7 +118,7 @@ def _without_punctuation(text: str) -> str:
         # \w doesn't match combining marks
         follows_letter = run.start() > 0 and not text[run.start() - 1].isspace()
         return ''.join(takewhile(_is_mark, run.group())) if follows_letter else ''
-    return re.sub(r'[^\w\s]+', marks, text)
+    return PUNCTUATION.sub('' if text.isascii() else marks, text)
 
 
 def _with_text(values: pd.Series, text: pd.Series) -> pd.Series:

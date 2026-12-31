@@ -13,6 +13,7 @@ from feature_engineering_tk import (
     quick_analysis, select_features_auto, statistical_utils as su
 )
 from feature_engineering_tk.exceptions import ValidationError
+from feature_engineering_tk.utils import without_infinite
 
 
 @pytest.fixture
@@ -336,3 +337,94 @@ class TestTargetAnalyzer:
         assert len(result) == 1 and 'nope' in caplog.text
         assert len(getattr(analyzer, method)(feature_columns=('a',))) == 1
         assert len(getattr(analyzer, method)(feature_columns=['nope'])) == 0
+
+
+class TestSideEffects:
+    """Problems that the fixes above caused at first, found by comparing them with 3.2.0."""
+
+    @pytest.mark.parametrize('method', ['detect_outliers_iqr', 'detect_outliers_zscore'])
+    @pytest.mark.parametrize('timezone', [None, 'UTC'])
+    def test_outliers_in_dates(self, method, timezone):
+        dates = pd.Series(list(pd.date_range('2020', periods=19)) + [pd.Timestamp('2045'), pd.NaT])
+        mask = getattr(DataAnalyzer(pd.DataFrame({'d': dates.dt.tz_localize(timezone)})), method)(['d'])['d']
+        assert np.flatnonzero(mask).tolist() == [19]
+
+    def test_outliers_in_date_objects(self):
+        dates = pd.Series([value.date() for value in pd.date_range('2020', periods=19)] + [pd.Timestamp('2045').date()])
+        analyzer = DataAnalyzer(pd.DataFrame({'d': dates.astype(object)}))
+        assert analyzer.detect_outliers_zscore(['d']) == {}  # they have no standard deviation
+
+    @pytest.mark.filterwarnings('ignore::FutureWarning')
+    def test_outliers_in_sparse_and_category_columns(self, caplog):
+        df = pd.DataFrame({'s': pd.arrays.SparseArray([1., 2, 3, 4, 100]), 'c': pd.Categorical([1, 2, 3, 4, 100])})
+        assert list(DataAnalyzer(df).detect_outliers_iqr(['s', 'c'])) == ['s'] and "'c'" in caplog.text
+        assert DataAnalyzer(df).detect_outliers_zscore(['c']) == {}
+        assert len(DataPreprocessor(df).handle_outliers(['s'])) == 4
+        fig = TargetAnalyzer(df.assign(y=[0, 1, 0, 1, 0]), 'y').plot_feature_by_class('s', show=False)
+        assert fig.axes[0].get_ylim()[1] > 100
+        plt.close(fig)
+
+    @pytest.mark.parametrize('result', [None, np.nan, pd.NA])
+    def test_flag_function_without_a_result(self, result):
+        df = pd.DataFrame({'x': [1.0, 5.0, 3.0]})
+        with pytest.raises((TypeError, ValueError)):
+            FeatureEngineer(df).create_flag_features('x', lambda v: result)
+        with pytest.raises((TypeError, ValueError)):
+            FeaturePipeline([('flag', ['x'], {'condition': lambda v: result})]).fit_transform(df)
+
+    def test_flags_for_periods(self):
+        df = pd.DataFrame({'p': pd.PeriodIndex(['2024-01', None, '2020-02'], freq='M')})
+        engineer = FeatureEngineer(df)
+        assert engineer.create_flag_features('p', lambda p: p.year > 2020)['p_flag'].tolist() == [1, 0, 0]
+        assert engineer.create_flag_features('p', lambda p: p is pd.NaT)['p_flag'].tolist() == [0, 1, 0]
+
+    @pytest.mark.parametrize('kind', ['string', 'timestamp', 'date32', 'duration', 'bool_', 'float64'])
+    def test_pyarrow_columns(self, kind):
+        pa = pytest.importorskip('pyarrow')
+        values, dtype = {
+            'string': (['a', 'b'], pa.string()), 'bool_': ([True, False], pa.bool_()),
+            'float64': ([1.0, 2.0], pa.float64()), 'date32': (list(pd.to_datetime(['2020', '2021']).date), pa.date32()),
+            'timestamp': (list(pd.to_datetime(['2020', '2021'])), pa.timestamp('ns')),
+            'duration': (list(pd.to_timedelta([1, 2], unit='D')), pa.duration('ns')),
+        }[kind]
+        df = pd.DataFrame({'f': pd.Series(values * 30, dtype=pd.ArrowDtype(dtype)), 'y': [0, 0, 1] * 20})
+        assert len(without_infinite(df, ['f'])) == 60
+        if kind == 'float64':
+            df.loc[0, 'f'] = np.inf
+            assert len(without_infinite(df, ['f'])) == 59
+        if kind != 'bool_':  # pyarrow has no standard deviation for them
+            DataAnalyzer(df).detect_outliers_zscore(['f'])
+        if kind in ('string', 'timestamp', 'date32'):
+            plt.close(DataAnalyzer(df).plot_distributions(['f'], show=False))
+            plt.close(TargetAnalyzer(df, 'y').plot_feature_by_class('f', plot_type='hist', show=False))
+
+    def test_target_among_the_plotted_features(self, rng):
+        df = pd.DataFrame({'a': rng.normal(size=50), 'y': rng.normal(size=50)})
+        fig = TargetAnalyzer(df, 'y', task='regression').plot_feature_vs_target(['a', 'y'], show=False)
+        assert len(fig.axes) == 2 and fig.axes[0].get_title() == 'a vs y'
+        plt.close(fig)
+
+    @pytest.mark.parametrize('values', [
+        [True, False] * 20, pd.array([True, None] * 20, dtype='boolean'),
+        pd.Series([True, False] * 20, dtype=object), pd.Series([True, None, False, False] * 10, dtype=object),
+    ])
+    def test_box_plot_of_booleans(self, values):
+        df = pd.DataFrame({'f': values, 'y': [0, 0, 1, 1] * 10})
+        fig = TargetAnalyzer(df, 'y').plot_feature_by_class('f', show=False)
+        assert fig.axes[0].get_ylim()[1] >= 1
+        plt.close(fig)
+
+    @pytest.mark.parametrize('unit', ['duration', 'date'])
+    def test_text_feature_with_a_time_target(self, rng, unit):
+        hours = pd.Series(pd.to_timedelta(rng.normal(size=60) * 1000, unit='h'))
+        target = hours if unit == 'duration' else hours + pd.Timestamp('2020')
+        df = pd.DataFrame({'g': list('abc') * 20, 'y': target})
+        result = TargetAnalyzer(df, 'y', task='regression').analyze_feature_target_relationship()
+        assert 'g' in set(result['feature'])
+        assert su.validate_sample_size([target, target])['actual_sizes'] == [60, 60]
+
+    @pytest.mark.parametrize('dtype', ['uint8', 'uint16', 'uint32', 'uint64'])
+    def test_unsigned_integers(self, rng, dtype):
+        values = rng.normal(50, 10, 100).astype('int64')
+        unsigned = su.check_normality(values.astype(dtype))
+        assert unsigned['pvalue'] == pytest.approx(su.check_normality(values)['pvalue'])

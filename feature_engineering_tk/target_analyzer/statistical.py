@@ -156,7 +156,11 @@ class StatisticalMixin:
     def _known_groups(self, column: str, by: str) -> List[pd.Series]:
         """Return the known values of a numeric column, one Series per group."""
         # Grouping by values also works if the index has the name of a column. scipy can't subtract booleans
-        return [group.dropna().astype(float) for _, group in self.df[column].groupby(self.df[by])]
+        values = self.df[column]
+        kept = any(check(values) for check in (pd.api.types.is_datetime64_any_dtype, pd.api.types.is_timedelta64_dtype,
+                                               pd.api.types.is_complex_dtype))
+        groups = [group.dropna() for _, group in values.groupby(self.df[by])]
+        return groups if kept else [group.astype(float) for group in groups]
 
     def _existing_columns(self, columns: Any) -> List[str]:
         """Return the given columns that exist, with a warning about the others."""

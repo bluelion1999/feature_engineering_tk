@@ -38,9 +38,12 @@ logger = logging.getLogger(__name__)
 def _known_values(data: Any) -> np.ndarray:
     """Return the values that are not missing, as an array of numbers."""
     values = np.asarray(data)
-    if values.dtype.kind not in 'fiu':
+    if values.dtype.kind not in 'fiuMm':
         # Nullable columns with missing values, columns of objects, and booleans, which scipy can't subtract
         values = pd.Series(values.ravel()).astype('Float64').to_numpy(dtype=float, na_value=np.nan)
+    elif values.dtype.kind == 'u':
+        # Differences between unsigned integers can't be negative, which gives wrong results in scipy
+        values = values.astype(np.int64 if values.dtype.itemsize < 8 else float)
     return values[~np.isnan(values)]
 
 

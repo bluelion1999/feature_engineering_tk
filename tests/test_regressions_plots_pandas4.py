@@ -78,8 +78,7 @@ class TestInfiniteValues:
 
 class TestBoxPlotColumns:
     @pytest.mark.parametrize('values', [
-        ['a', 'b'] * (N // 2), ['1', '2'] * (N // 2), [True, False] * (N // 2), [[1]] * N,
-        pd.date_range('2020', periods=N), pd.array([True, None] * (N // 2), dtype='boolean'),
+        ['a', 'b'] * (N // 2), ['1', '2'] * (N // 2), [[1]] * N, pd.date_range('2020', periods=N),
         pd.Categorical(['a', 'b'] * (N // 2)),
     ])
     def test_needs_numbers(self, df, values):

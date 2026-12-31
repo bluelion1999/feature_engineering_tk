@@ -388,6 +388,9 @@ def countable(data: Union[pd.Series, pd.DataFrame]) -> Union[pd.Series, pd.DataF
 
 def is_infinite(values: pd.Series) -> np.ndarray:
     """Return which values are positive or negative infinity, for a column of any type."""
+    dtype = values.dtype
+    if not (pd.api.types.is_float_dtype(dtype) or dtype == object or isinstance(dtype, pd.CategoricalDtype)):
+        return np.zeros(len(values), dtype=bool)  # pyarrow columns of text and dates can't be compared with numbers
     return countable(values).isin([np.inf, -np.inf]).to_numpy(dtype=bool)
 
 
@@ -412,4 +415,6 @@ NUMBER_KINDS = ('integer', 'floating', 'mixed-integer-float', 'decimal')
 
 def value_kind(values: pd.Series) -> str:
     """Return what a column's known values are, whatever its dtype, using the names of pandas' infer_dtype()."""
+    if isinstance(values.dtype, pd.SparseDtype):
+        values = values.sparse.to_dense()  # pandas 1.5 can't turn sparse columns into objects
     return pd.api.types.infer_dtype(values.dropna().astype(object), skipna=True)

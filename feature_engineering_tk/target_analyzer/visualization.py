@@ -19,8 +19,8 @@ from ..utils import NUMBER_KINDS, validate_columns, value_kind, without_infinite
 # Configure logging
 logger = logging.getLogger(__name__)
 
-# What value_kind() returns for columns that have quartiles. Booleans and text have none
-BOX_PLOT_KINDS = NUMBER_KINDS + ('timedelta', 'timedelta64', 'empty')
+# What value_kind() returns for columns that a box plot can show. True and False are drawn as 1 and 0
+BOX_PLOT_KINDS = NUMBER_KINDS + ('boolean', 'timedelta', 'timedelta64', 'empty')
 
 
 class VisualizationMixin:
@@ -164,8 +164,8 @@ class VisualizationMixin:
             return None
 
         plain = isinstance(data[feature].dtype, np.dtype) and data[feature].dtype != object
-        if kind in NUMBER_KINDS and not plain:
-            # Older versions of seaborn can't plot nullable and object columns
+        if (kind in NUMBER_KINDS and not plain) or (kind == 'boolean' and plot_type == 'box'):
+            # Older versions of seaborn can't plot nullable and object columns, and booleans have no quartiles
             data = data.copy()
             data[feature] = data[feature].astype(object).where(data[feature].notna(), np.nan).astype(float)
 
@@ -248,7 +248,7 @@ class VisualizationMixin:
         for idx, feature in enumerate(features):
             ax = axes[idx]
             pair = [feature, self.target_column]
-            known = without_infinite(self.df[pair], pair).dropna()
+            known = without_infinite(self.df, pair)[pair].dropna()
             if len(known) > 0:
                 ax.scatter(known[feature], known[self.target_column],
                           alpha=0.5)

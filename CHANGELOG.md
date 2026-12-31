@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`plot_feature_by_class()`:**
   - Box plots of columns that don't hold numbers failed with an unclear error and left an empty figure open. They now raise `DataTypeError`.
   - Violin plots crashed when rows shared index labels.
+  - Violin plots and histograms draw numbers stored as categories or objects as numbers.
   - A feature without any values gives a warning and `None` instead of an empty plot.
 - **Wrong results:**
   - `calculate_vif()` returned about 1 for strongly related columns if another column held very large numbers, such as timestamps. It also reported constant decimals, such as 0.1, instead of leaving them out.
@@ -21,10 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `analyze_class_distribution()` counted categories that don't occur, so balanced classes were reported as severely imbalanced.
   - Constant text features got a p-value of 1 with a class target, which weakened the corrected p-values of other features. They now have no p-value, like constant numbers.
   - Effect sizes of constant data were called "large". They are now "undefined".
+  - With the newest scipy, columns of unsigned integers were called non-normal, so `TargetAnalyzer` could choose the wrong test for them.
   - `check_chi2_expected_frequencies()` was wrong for large counts in 32-bit tables.
   - `quick_analysis()` said there were no categorical columns if they had more than 50 distinct values.
 - **Lost data:**
-  - `clean_string_columns()` removed accented and non-Latin letters together with punctuation if `pyarrow` was installed, and always removed combining marks such as Hindi vowel signs.
+  - `clean_string_columns()` removed accented and non-Latin letters together with punctuation if `pyarrow` was installed, and always removed combining marks such as Hindi vowel signs. The other operations now also give the same text with and without `pyarrow`: 'ß' becomes 'SS' in upper case, and non-Latin digits and non-breaking spaces are recognized.
   - `convert_dtypes()` to `'str'` turned missing values into the text `'nan'` before pandas 3.
   - `apply_custom_function(new_column=0)` replaced the original column.
   - `TargetAnalyzer` left out boolean features with the newest scipy, nullable features with pandas 1.5, and features that share their name with the index.
@@ -32,8 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The `impute` step left values missing if a category column was complete in training and had no values in the new data.
 - **Crashes:**
   - `impute` and other numeric pipeline steps, on True/False columns with a missing value.
-  - `create_flag_features()` and the `flag` step, on missing values in nullable and text columns.
-  - Outlier detection and `plot_distributions()`, if the given columns include text or True/False. They are now skipped with a warning.
+  - `create_flag_features()` and the `flag` step, on missing values in nullable and text columns. Functions now receive missing values of nullable columns as NaN instead of `pd.NA`, so test for them with `pd.isna()`.
+  - Outlier detection and `plot_distributions()`, if the given columns include some that they can't handle, such as text and categories for outliers, or True/False for quartiles and histograms. They are now skipped with a warning.
   - `create_datetime_features()`, `create_flag_features()`, `create_aggregations()`, `encode_categorical_ordinal()` and the `aggregate` step, for column names that are numbers.
   - Stored label encoders for dates, `create_log_transform()` and `create_sqrt_transform()` for nullable columns without values, feature selection with nullable numbers in pandas 1.5, and reports for a target with both text and number labels.
   - `TargetAnalyzer` methods, for unknown names in `feature_columns`. They are now skipped with a warning.

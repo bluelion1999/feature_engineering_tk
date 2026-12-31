@@ -63,11 +63,12 @@ def flag_values(values: pd.Series, condition: Any) -> pd.Series:
     if (values.isna().any() and pd.api.types.is_extension_array_dtype(values)
             and not pd.api.types.is_datetime64_any_dtype(values)):
         # A comparison with pd.NA has no truth value, unlike one with NaN
-        values = values.astype(object).where(values.notna(), np.nan)
+        values = pd.Series([np.nan if value is pd.NA else value for value in values], index=values.index, dtype=object)
     matches = values.apply(condition)
-    if matches.isna().any():
-        matches = matches.astype(object).where(matches.notna(), False)
-    return matches.astype(int)
+    undefined = matches.isna() & values.isna()
+    if undefined.any():
+        matches = matches.astype(object).mask(undefined, False)
+    return matches.astype(int)  # raises if the function returns nothing for a known value
 
 
 class FeatureEngineer(FeatureEngineeringBase):
@@ -822,7 +823,8 @@ class FeatureEngineer(FeatureEngineeringBase):
         Args:
             column: Column to evaluate condition on
             condition: One value to match, or a function that takes a value and
-                returns True or False
+                returns True or False. Missing values of nullable columns are
+                passed as NaN, so test for them with pd.isna()
             flag_name: Name for flag column (auto-generated if None)
             inplace: If True, modifies internal dataframe. Default False.
 

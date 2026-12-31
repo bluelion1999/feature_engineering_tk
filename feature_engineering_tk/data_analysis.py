@@ -28,6 +28,21 @@ logger = logging.getLogger(__name__)
 NOT_DRAWABLE = ('boolean', 'timedelta', 'timedelta64', 'mixed', 'mixed-integer')
 
 
+def _is_measurable(values: pd.Series, for_zscore: bool) -> bool:
+    """Check whether a column has quartiles, or a mean and standard deviation for z-scores."""
+    if isinstance(values.dtype, pd.CategoricalDtype):
+        return False
+    if pd.api.types.is_datetime64_any_dtype(values):
+        return True
+    if pd.api.types.is_bool_dtype(values):
+        return for_zscore  # quartiles of True and False can't be subtracted
+    if pd.api.types.is_numeric_dtype(values) and not pd.api.types.is_complex_dtype(values):
+        return True
+    kinds = NUMBER_KINDS + ('timedelta', 'timedelta64', 'empty')
+    # Objects that are dates can be sorted, but have no standard deviation
+    return value_kind(values) in kinds + (('boolean',) if for_zscore else ('datetime', 'datetime64', 'date'))
+
+
 class DataAnalyzer(FeatureEngineeringBase):
     """
     Data analysis class for exploratory data analysis and visualization.
@@ -113,10 +128,9 @@ class DataAnalyzer(FeatureEngineeringBase):
 
         return pd.DataFrame(summary)
 
-    def _measurable(self, columns: List[str], booleans: bool) -> List[str]:
+    def _measurable(self, columns: List[str], for_zscore: bool) -> List[str]:
         """Return the columns whose values have a mean and quartiles, with a warning about the others."""
-        kinds = NUMBER_KINDS + ('timedelta', 'timedelta64', 'empty') + (('boolean',) if booleans else ())
-        skipped = [col for col in columns if value_kind(self.df[col]) not in kinds]
+        skipped = [col for col in columns if not _is_measurable(self.df[col], for_zscore)]
         if skipped:
             logger.warning(f"Columns {skipped} don't hold numbers, skipping outlier detection")
         return [col for col in columns if col not in skipped]
@@ -139,7 +153,7 @@ class DataAnalyzer(FeatureEngineeringBase):
         if columns is None:
             columns = get_numeric_columns(self.df)
         else:
-            columns = self._measurable(validate_columns(self.df, columns), booleans=False)
+            columns = self._measurable(validate_columns(self.df, columns), for_zscore=False)
 
         outliers = {}
         for col in columns:
@@ -181,7 +195,7 @@ class DataAnalyzer(FeatureEngineeringBase):
         if columns is None:
             columns = get_numeric_columns(self.df)
         else:
-            columns = self._measurable(validate_columns(self.df, columns), booleans=True)
+            columns = self._measurable(validate_columns(self.df, columns), for_zscore=True)
 
         outliers = {}
         for col in columns:

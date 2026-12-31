@@ -15,6 +15,7 @@
 - [API reference](api.md): every public method and its parameters
 - [Upgrading](upgrading.md): what to change between major versions
 - [Changelog](../CHANGELOG.md): what changed in each release
+- [Roadmap](roadmap.md): what is planned
 
 ## Working on the toolkit
 

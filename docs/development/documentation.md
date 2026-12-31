@@ -8,6 +8,7 @@ Each fact has one home. Link to it from anywhere else.
 | How to do a task | `docs/guides/` |
 | Methods and parameters | Docstrings, which generate `docs/api.md` |
 | What changed in a release | `CHANGELOG.md` |
+| What is planned | `docs/roadmap.md`. Remove an item when it ships |
 | What users must change after a major release | `docs/upgrading.md` |
 | How the code is organized and written | `docs/development/` |
 | Git, pull requests and releases | `CONTRIBUTING.md` |

@@ -15,6 +15,7 @@ This file holds what every session needs. Read the linked page before working in
 | Docs | [documentation](docs/development/documentation.md) |
 | Branches, pull requests, releases | [CONTRIBUTING](CONTRIBUTING.md) |
 | Method names and parameters | [API reference](docs/api.md) |
+| What to build next | [roadmap](docs/roadmap.md) |
 | Past changes | [CHANGELOG](CHANGELOG.md) |
 
 ## Commands

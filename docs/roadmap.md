@@ -32,11 +32,11 @@ Measured with `python -m benchmarks.roadmap_evidence`, on made-up data where the
 
 `FeaturePipeline` is the only safe way to treat new data like the training data, but some work still has to happen outside it. Operations also still have two versions, one for the pipeline and one for the other classes. They now share their calculations, but handle columns and options separately.
 
-**Foundation**, built first and in this order. The tests that make it safe already exist. It adds nothing visible, but makes the rest smaller:
+**Foundation**, finished:
 
 | Foundation | What it does | Size |
 |---|---|---|
-| Steps as scikit-learn transformers | One class per operation, used by the pipeline, `FeatureEngineer` and `DataPreprocessor`. Filling missing values, scaling, log and square root are done | L |
+| Steps as scikit-learn transformers | Every step is one, and shares its calculation with `FeatureEngineer` and `DataPreprocessor` | L |
 
 The core features are built and in the [changelog](../CHANGELOG.md): the `select` and `clean_text` steps, column groups, tuning of single options, cyclical dates and more data quality checks.
 

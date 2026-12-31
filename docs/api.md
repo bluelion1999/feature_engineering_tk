@@ -139,16 +139,64 @@ Create it with `FeaturePipeline(steps)`.
 - **`get_params(deep=True)`**: Get the parameters: the steps and, if deep, every step's options.
 - **`set_params(**params)`**: Set the steps, or single options of a step. Call fit again afterwards.
 
+## Impute
+
+Fill missing values.
+
+Create it with `Impute(columns, strategy='median', fill_value=None)`.
+
+Options:
+
+- `columns`: The columns to fill, or a group such as 'numeric'
+- `strategy`: 'median', 'mean', 'mode' (the most common value) or 'fill_value'
+- `fill_value`: The value to use with strategy='fill_value'
+
+Learned by `fit()`:
+
+- `values_`: What each column is filled with
+
+## IndicateMissing
+
+Add a column that is 1 where a value is missing, and 0 elsewhere.
+
+Create it with `IndicateMissing(columns, suffix='_was_missing')`.
+
+Options:
+
+- `columns`: The columns to check, or a group such as 'numeric'
+- `suffix`: What the name of each new column ends with
+
+## CapOutliers
+
+Limit values to a range learned from the training data.
+
+Create it with `CapOutliers(columns, method='iqr', multiplier=1.5, threshold=3.0)`.
+
+Options:
+
+- `columns`: The columns to limit, or 'numeric' for all numeric columns
+- `method`: 'iqr' (from the quartiles) or 'zscore' (from the mean)
+- `multiplier`: How many interquartile ranges from the quartiles, for 'iqr'
+- `threshold`: How many standard deviations from the mean, for 'zscore'
+
+Learned by `fit()`:
+
+- `limits_`: The lowest and highest value of each column
+
 ## Scale
 
 Put numeric columns on a common scale.
 
 Create it with `Scale(columns, method='standard')`.
 
-- **`fit(X, y=None)`**: Learn from training data.
-- **`fit_transform(X, y=None)`**: Learn from training data and return it transformed.
-- **`transform(X)`**: Apply what was learned to data.
-- **`get_feature_names_out(input_features=None)`**: Get the names of the columns that transform returns.
+Options:
+
+- `columns`: The columns to scale, or 'numeric' for all numeric columns
+- `method`: 'standard' (mean 0, standard deviation 1), 'minmax' (0 to 1) or 'robust' (median 0, interquartile range 1)
+
+Learned by `fit()`:
+
+- `scaler_`: The fitted scikit-learn scaler
 
 ## Log
 
@@ -156,10 +204,13 @@ Add the natural logarithm of numeric columns, as '{column}_log'.
 
 Create it with `Log(columns)`.
 
-- **`fit(X, y=None)`**: Learn from training data.
-- **`fit_transform(X, y=None)`**: Learn from training data and return it transformed.
-- **`transform(X)`**: Apply what was learned to data.
-- **`get_feature_names_out(input_features=None)`**: Get the names of the columns that transform returns.
+Options:
+
+- `columns`: The columns to use, or 'numeric' for all numeric columns
+
+Learned by `fit()`:
+
+- `offsets_`: What is added to each column first
 
 ## Sqrt
 
@@ -167,21 +218,121 @@ Add the square root of numeric columns, as '{column}_sqrt'.
 
 Create it with `Sqrt(columns)`.
 
-- **`fit(X, y=None)`**: Learn from training data.
-- **`fit_transform(X, y=None)`**: Learn from training data and return it transformed.
-- **`transform(X)`**: Apply what was learned to data.
-- **`get_feature_names_out(input_features=None)`**: Get the names of the columns that transform returns.
+Options:
 
-## Impute
+- `columns`: The columns to use, or 'numeric' for all numeric columns
 
-Fill missing values.
+## Bin
 
-Create it with `Impute(columns, strategy='median', fill_value=None)`.
+Add the number of the interval that each value is in, as '{column}_binned'.
 
-- **`fit(X, y=None)`**: Learn from training data.
-- **`fit_transform(X, y=None)`**: Learn from training data and return it transformed.
-- **`transform(X)`**: Apply what was learned to data.
-- **`get_feature_names_out(input_features=None)`**: Get the names of the columns that transform returns.
+Create it with `Bin(columns, bins=5, strategy='quantile', labels=None)`.
+
+Options:
+
+- `columns`: The columns to bin, or 'numeric' for all numeric columns
+- `bins`: The number of bins, or a list of edges
+- `strategy`: 'quantile' (equally many rows) or 'uniform' (equally wide)
+- `labels`: Names to use instead of numbers
+
+Learned by `fit()`:
+
+- `edges_`: The edges of each column's bins
+
+## OneHot
+
+Replace each column with one column of 0 and 1 per category.
+
+Create it with `OneHot(columns, drop_first=False, dummy_na=False, prefix=None)`.
+
+Options:
+
+- `columns`: The columns to encode, or 'text' for all text columns
+- `drop_first`: Leave out each column's first category
+- `dummy_na`: Add a column for missing values
+- `prefix`: What the new names start with, by column. The default is the column's name
+
+Learned by `fit()`:
+
+- `categories_`: The categories of each column
+
+## Ordinal
+
+Replace categories with 0, 1, 2 and so on. Unknown ones become -1, and missing values stay missing.
+
+Create it with `Ordinal(columns, categories=None)`.
+
+Options:
+
+- `columns`: The columns to encode, or 'text' for all text columns
+- `categories`: The order of the categories, by column. The default is sorted
+
+Learned by `fit()`:
+
+- `categories_`: The categories of each column, in order
+
+## GroupRare
+
+Combine categories that are rare in the training data, and new ones, into one.
+
+Create it with `GroupRare(columns, min_share=0.01, other='other')`.
+
+Options:
+
+- `columns`: The columns to change, or 'text' for all text columns
+- `min_share`: The share of rows that a category needs to be kept
+- `other`: The name of the combined category
+
+Learned by `fit()`:
+
+- `kept_`: The categories that are kept, by column
+
+## TargetEncode
+
+Replace each category with the average target of its training rows.
+
+Create it with `TargetEncode(columns, smoothing=10.0, folds=5, task='auto', random_state=42)`.
+
+Options:
+
+- `columns`: The columns to encode, or 'text' for all text columns
+- `smoothing`: How strongly to pull averages towards the overall average
+- `folds`: How many parts to split the training rows into
+- `task`: 'classification', 'regression', or 'auto' to decide from the target
+- `random_state`: Seed for splitting the rows
+
+Learned by `fit()`:
+
+- `overall_`: The overall average, one per new column
+- `categories_`: The categories of each column
+- `averages_`: The averages of each column's categories. The last row is for missing values
+
+## Aggregate
+
+Add statistics of each row's group, learned from the training data.
+
+Create it with `Aggregate(columns, group_by=None, agg_funcs=None)`.
+
+Options:
+
+- `columns`: The columns to summarize, or 'numeric' for all numeric columns
+- `group_by`: The column or columns that define the groups
+- `agg_funcs`: The statistics to add, such as 'mean'. The default is the mean and standard deviation
+
+Learned by `fit()`:
+
+- `groups_`: The groups, as one tuple of values each
+- `statistics_`: The values of each new column, in the order of groups_
+
+## Drop
+
+Remove columns.
+
+Create it with `Drop(columns)`.
+
+Options:
+
+- `columns`: The columns to remove, or a group such as 'text'
 
 ## Functions
 

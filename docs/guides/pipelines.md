@@ -125,7 +125,7 @@ Only load files you trust, and load them with the same package versions that sav
 
 ## One operation on its own
 
-`Impute`, `Scale`, `Log` and `Sqrt` are also scikit-learn transformers. Use them directly if you don't need a whole `FeaturePipeline`:
+The steps that learn from data are also scikit-learn transformers. Use them directly if you don't need a whole `FeaturePipeline`:
 
 ```python
 from sklearn.linear_model import LogisticRegression
@@ -136,7 +136,7 @@ small_model = make_pipeline(Scale(['income'], method='robust'), LogisticRegressi
 small_model.fit(X_train[['income']].fillna(0), y_train)
 ```
 
-They give the same results as the pipeline steps and the `FeatureEngineer` methods. More operations will follow.
+There are `Impute`, `IndicateMissing`, `CapOutliers`, `Scale`, `Log`, `Sqrt`, `Bin`, `OneHot`, `Ordinal`, `GroupRare`, `TargetEncode`, `Aggregate` and `Drop`. They have the options of the steps below. After `fit()` you can read what they learned, such as `limits_` and `categories_`; the [API reference](../api.md) lists it.
 
 ## Steps
 

@@ -8,9 +8,11 @@ from feature_engineering_tk import statistical_utils, transformers
 
 API_PATH = Path(__file__).parent / 'api.md'
 
+TRANSFORMERS = [transformers.Impute, transformers.IndicateMissing, transformers.CapOutliers, transformers.Scale,
+                transformers.Log, transformers.Sqrt, transformers.Bin, transformers.OneHot, transformers.Ordinal,
+                transformers.GroupRare, transformers.TargetEncode, transformers.Aggregate, transformers.Drop]
 CLASSES = [toolkit.DataAnalyzer, toolkit.TargetAnalyzer, toolkit.DataPreprocessor,
-           toolkit.FeatureEngineer, toolkit.FeatureSelector, toolkit.FeaturePipeline, transformers.Scale,
-           transformers.Log, transformers.Sqrt, transformers.Impute]
+           toolkit.FeatureEngineer, toolkit.FeatureSelector, toolkit.FeaturePipeline, *TRANSFORMERS]
 FUNCTIONS = [toolkit.quick_analysis, toolkit.select_features_auto]
 
 HEADER = """# API reference
@@ -49,13 +51,34 @@ def _public_methods(cls):
                 yield name, getattr(cls, name)
 
 
+def _details(cls):
+    """Return the options and learned attributes from a transformer's docstring as a list."""
+    lines = []
+    for line in inspect.getdoc(cls).split('\n'):
+        if line in ('Args:', 'Attributes:'):
+            lines += ['Options:' if line == 'Args:' else 'Learned by `fit()`:', '']
+        elif line == 'Example:':
+            break
+        elif lines and line.startswith('        '):
+            lines[-1] += ' ' + line.strip()
+        elif lines and line:
+            name, _, text = line.strip().partition(': ')
+            lines.append(f"- `{name}`: {text}")
+        elif lines:
+            lines.append('')
+    return lines if lines[-1] == '' else lines + ['']
+
+
 def render():
     """Return the API reference as Markdown."""
     lines = [HEADER]
     for cls in CLASSES:
         lines += [f"## {cls.__name__}", '', _summary(cls), '']
         lines += [f"Create it with `{cls.__name__}{_parameters(cls)}`.", '']
-        lines += [_entry(name, method) for name, method in _public_methods(cls)] + ['']
+        if cls in TRANSFORMERS:
+            lines += _details(cls)  # all have the methods of FeaturePipeline
+        else:
+            lines += [_entry(name, method) for name, method in _public_methods(cls)] + ['']
     lines += ['## Functions', ''] + [_entry(f.__name__, f) for f in FUNCTIONS] + ['']
     lines += ['## statistical_utils', '']
     lines += [_entry(name, f) for name, f in vars(statistical_utils).items()

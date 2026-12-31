@@ -1,5 +1,32 @@
 # Upgrading
 
+## Preparing for 4.0
+
+Version 4.0 is possible, not certain. From 3.5 on, code that it would change gives a `FutureWarning`. Each warning says how to write the code so that it works in both versions. To find all of them, turn them into errors in your tests:
+
+```python
+import warnings
+warnings.filterwarnings('error', message='In version 4.0', category=FutureWarning)
+```
+
+| If you... | Then... |
+|---|---|
+| Use Python before 3.11, or pandas before 2.2 | Upgrade them, or stay on 3.x |
+| Call `select_features_auto()` without `task` for a numeric target | Pass `task` |
+| Get text columns from `select_features_auto()` | Encode them first, or pass `include_categorical=False` |
+| Use `save_transformers()` or `load_transformers()` | Save a [`FeaturePipeline`](guides/feature-engineering.md#the-same-steps-on-new-data) |
+| Call `cramers_v()` with a 2x2 table | Pass `correction` |
+| One-hot encode whole numbers with missing values and `dummy_na=True` | Convert them with `astype('Int64')`, and expect names such as `n_1` instead of `n_1.0` |
+| Call `create_polynomial_features()` when a result's name is taken | Rename or drop that column |
+| Call `create_binning()` without `labels` | Pass `labels='intervals'` or `labels='numbers'` |
+| Import `TargetAnalyzer` from `data_analysis` | Import it from `feature_engineering_tk` |
+
+**These changes give no warning**, because the code can't tell whether they affect you:
+
+- Analyses return objects instead of dictionaries, as `compare_groups()` does today. Code that reads results by key, such as `report['task_info']`, may need changes.
+- Results are no longer shared between calls to `TargetAnalyzer`. Today, changing a returned result also changes what the next call returns.
+- `analyze_feature_target_relationship()` reports a larger Cramér's V for 2x2 tables, for the same reason as `cramers_v()`. Its p-values stay the same.
+
 ## From 2.x to 3.x
 
 | If you... | Then... |

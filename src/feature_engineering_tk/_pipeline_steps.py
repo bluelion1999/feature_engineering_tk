@@ -18,13 +18,10 @@ import pandas as pd
 from sklearn.base import clone
 
 from ._columns import holds_numbers, is_date, is_numeric, require_floats
-from ._operations import (
-    DATETIME_PARTS,
-)
+from ._operations import DATETIME_PARTS, detect_task
 from .constants import (
     FEATURES_TO_KEEP,
     HIGH_CORRELATION,
-    MAX_NUMERIC_CLASSES,
     POLYNOMIAL_DEGREE,
     RANDOM_STATE,
     RATIO_EPSILON,
@@ -153,7 +150,7 @@ class Select(GroupedOperation):
             return FeatureSelector(features).select_by_correlation(threshold)
 
         target = checked_target(X, y, 'select')
-        task = self._detect_task(target) if self.task == 'auto' else self.task
+        task = detect_task(target) if self.task == 'auto' else self.task
         name = 'target'
         while name in features.columns:
             name += '_'
@@ -164,13 +161,6 @@ class Select(GroupedOperation):
             return selector.select_by_permutation(self.k, task, random_state=self.random_state,
                                                   include_categorical=True, groups=self.groups)
         return selector.select_by_importance(self.k, task, random_state=self.random_state, include_categorical=True)
-
-    @staticmethod
-    def _detect_task(target: pd.Series) -> str:
-        if not is_numeric(target, booleans=False):
-            return 'classification'
-        is_code = target.nunique() <= MAX_NUMERIC_CLASSES and (target % 1 == 0).all()
-        return 'classification' if is_code else 'regression'
 
     def _changes(self, X):
         return Changes(removed=self.removed_)

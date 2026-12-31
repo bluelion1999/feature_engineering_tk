@@ -12,8 +12,8 @@ import pandas as pd
 from sklearn.model_selection import GroupKFold, StratifiedGroupKFold
 from sklearn.preprocessing import MinMaxScaler, RobustScaler, StandardScaler
 
-from ._columns import is_infinite, to_floats
-from .constants import IQR_MULTIPLIER, ZSCORE_THRESHOLD
+from ._columns import is_infinite, is_numeric, to_floats
+from .constants import IQR_MULTIPLIER, MAX_NUMERIC_CLASSES, ZSCORE_THRESHOLD
 from .exceptions import InsufficientDataError, ValidationError
 
 SCALERS = {'standard': StandardScaler, 'minmax': MinMaxScaler, 'robust': RobustScaler}
@@ -133,3 +133,11 @@ def assign_folds(rows: int, folds: int, seed: Optional[int], labels: Optional[np
     for number, (_, held_out) in enumerate(splitter.split(np.zeros(rows), labels, codes)):
         numbers[held_out] = number
     return numbers
+
+
+def detect_task(target: pd.Series) -> str:
+    """Return 'classification' for text and for few distinct whole numbers, otherwise 'regression'."""
+    if not is_numeric(target, booleans=False):
+        return 'classification'
+    is_code = target.nunique() <= MAX_NUMERIC_CLASSES and (target % 1 == 0).all()
+    return 'classification' if is_code else 'regression'

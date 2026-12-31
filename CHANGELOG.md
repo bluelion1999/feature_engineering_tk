@@ -13,11 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`TargetAnalyzer.suggest_pipeline()`:** turns the suggestions into a `FeaturePipeline` to edit and fit. With `check=True`, optional steps stay only if they improve a linear model in cross-validation.
 - **`step` in `suggest_feature_engineering()`:** the pipeline step that carries out each suggestion.
 - **Plots in HTML reports:** `export_report()` shows the target's distribution and the features most related to it, inside the one file. Leave them out with `plots=False`.
+- **`labels='numbers'` and `labels='intervals'` in `create_binning()`:** choose what a bin without a name is.
 
 ### Changed
 
 - **`suggest_feature_engineering()`** suggests using parts of dates, and dropping text with a different value in almost every row. It used to suggest encoding both as categories.
 - **HTML and Markdown reports** have the same sections, titles and tables. Undefined numbers are shown as `N/A`.
+
+### Deprecated
+
+- **What 4.0 would change** now gives a `FutureWarning` that says how to write the code for both versions. The [upgrade guide](docs/upgrading.md#preparing-for-40) lists all of it, for example `save_transformers()`, and `select_features_auto()` without a `task`.
 
 ### Fixed
 

@@ -156,7 +156,7 @@ print(explored.steps)
 features_train = explored.fit_transform(X_train)
 ```
 
-Without `labels`, the `bin` step returns numbers where `create_binning()` returns intervals. Changes made to `engineer.df` directly aren't included. To add steps, such as `impute` at the start, build a new pipeline: `FeaturePipeline([('impute', ['age']), *explored.steps])`.
+Without `labels`, the `bin` step returns numbers where `create_binning()` returns intervals. Pass `labels='numbers'` to `create_binning()` for the same result. Changes made to `engineer.df` directly aren't included. To add steps, such as `impute` at the start, build a new pipeline: `FeaturePipeline([('impute', ['age']), *explored.steps])`.
 
 ## Your own steps
 

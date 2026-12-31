@@ -28,8 +28,11 @@ from .pipeline import FeaturePipeline
 from .preprocessing import DataPreprocessor
 from .target_analyzer import TargetAnalyzer
 from .time_features import create_time_features
+from .utils import _check_versions
 
 __version__ = '3.4.0'
+
+_check_versions()
 
 __all__ = [
     # Main Classes

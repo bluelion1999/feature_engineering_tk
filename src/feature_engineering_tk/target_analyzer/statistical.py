@@ -245,7 +245,7 @@ def analyze_feature_target_relationship(analyzer: 'TargetAnalyzer', feature_colu
                     })
 
                     if report_effect_sizes:
-                        cramers_result = statistical_utils.cramers_v(contingency_table)
+                        cramers_result = statistical_utils.cramers_v(contingency_table, correction=True)
                         result_dict['effect_size'] = cramers_result['cramers_v']
                         result_dict['effect_interpretation'] = cramers_result['interpretation']
 

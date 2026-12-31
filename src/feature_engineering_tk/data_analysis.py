@@ -28,7 +28,7 @@ from .base import FeatureEngineeringBase
 from .comparison import compare_columns, judge
 from .constants import ALPHA, HIGH_CORRELATION, IQR_MULTIPLIER, MIN_MISSING_ROWS, REPORT_WIDTH, ZSCORE_THRESHOLD
 from .results import MissingPatterns
-from .utils import get_numeric_columns, get_string_columns, validate_columns, validate_numeric_columns
+from .utils import get_numeric_columns, get_string_columns, validate_columns, validate_numeric_columns, warn_about_4_0
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -866,14 +866,7 @@ def quick_analysis(df: pd.DataFrame) -> None:
 def __getattr__(name):
     """Provide backward compatibility for TargetAnalyzer import."""
     if name == 'TargetAnalyzer':
-        import warnings
-        warnings.warn(
-            "Importing TargetAnalyzer from data_analysis is deprecated. "
-            "Use 'from feature_engineering_tk import TargetAnalyzer' or "
-            "'from feature_engineering_tk.target_analyzer import TargetAnalyzer' instead.",
-            DeprecationWarning,
-            stacklevel=2
-        )
+        warn_about_4_0("data_analysis won't contain TargetAnalyzer. Use 'from feature_engineering_tk import TargetAnalyzer'")
         from .target_analyzer import TargetAnalyzer
         return TargetAnalyzer
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

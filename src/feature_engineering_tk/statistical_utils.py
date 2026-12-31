@@ -57,7 +57,7 @@ from .constants import (
     VARIANCE_EXPLAINED_LIMITS,
 )
 from .exceptions import DataTypeError, InsufficientDataError, InvalidMethodError, ValidationError
-from .utils import effect_size_name
+from .utils import effect_size_name, warn_about_4_0
 
 logger = logging.getLogger(__name__)
 
@@ -837,7 +837,7 @@ def epsilon_squared(h_statistic: float, n: int) -> Dict[str, Any]:
 
 
 def cramers_v(contingency_table: Union[np.ndarray, pd.DataFrame],
-              correction: bool = True,
+              correction: Optional[bool] = None,
               bias_correction: bool = False) -> Dict[str, Any]:
     """
     Calculate Cramér's V effect size for chi-square test.
@@ -853,7 +853,7 @@ def cramers_v(contingency_table: Union[np.ndarray, pd.DataFrame],
         contingency_table: Contingency table (2D array or DataFrame)
         correction: Passed straight through to `scipy.stats.chi2_contingency`
             as its `correction` argument, which applies Yates' continuity
-            correction (default True). Yates' correction is only applied by
+            correction. The default is True, and False from version 4.0 on. Yates' correction is only applied by
             scipy for 2x2 tables and adjusts the underlying chi-square
             *test statistic* to better approximate the discrete data with
             the continuous chi-square distribution -- it is a
@@ -890,6 +890,12 @@ def cramers_v(contingency_table: Union[np.ndarray, pd.DataFrame],
 
     if table.ndim != 2:
         raise ValueError("Contingency table must be 2-dimensional")
+
+    if correction is None:
+        correction = True
+        if table.shape == (2, 2):
+            warn_about_4_0("cramers_v() will not use Yates' correction for 2x2 tables, which makes the effect look "
+                           "smaller. Pass correction=True to keep it, or correction=False for the new result")
 
     # Perform chi-square test
     chi2_stat, pvalue, dof, expected = stats.chi2_contingency(table, correction=correction)

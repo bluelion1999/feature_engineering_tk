@@ -20,8 +20,8 @@ from feature_engineering_tk import (
     select_features_auto,
 )
 from feature_engineering_tk import statistical_utils as su
+from feature_engineering_tk._columns import without_infinite
 from feature_engineering_tk.exceptions import ValidationError
-from feature_engineering_tk.utils import without_infinite
 
 
 @pytest.fixture

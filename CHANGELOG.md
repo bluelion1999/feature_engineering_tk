@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `handle_outliers(method='iqr', action='cap')` crashed on `float32` columns with pandas 3. Capped `float32` columns now stay `float32` with every version of pandas.
 - `handle_missing_values(strategy='interpolate')` crashed on nullable columns with pandas 1.5.
+- With pandas 1.5, `calculate_vif()`, reports and `convert_dtypes()` to `float` crashed on sparse columns.
 
 ### Changed
 
@@ -34,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Python 3.9 or later is required.** On Python 3.8, pip keeps installing 3.2.1.
 - Python 3.13 is supported, and CI also tests the oldest supported libraries.
 - For contributors: the package is in `src/`, `pyproject.toml` holds all settings, and `ruff` replaces `flake8` and `black`. After pulling this change, run `pip install -e ".[dev]"` again.
-- Thresholds, defaults and shared calculations are each defined in one place. Results don't change.
+- Thresholds, defaults, shared calculations and checks of column types are each defined in one place. Results don't change.
 - `handle_outliers(action='cap')` logs the limits it used.
 
 ## [3.2.1] - 2026-12-31

@@ -64,7 +64,7 @@ Decide by what the data means, not by whether code could be made to work:
 
 ## Dtypes
 
-Support NumPy, pandas nullable (`Int64`), PyArrow and pandas 3 string columns. Use the helpers in `utils.py`, or `pd.api.types`, instead of comparing dtype names.
+Support NumPy, pandas nullable (`Int64`), PyArrow and pandas 3 string columns. Use the checks in `_columns.py`, such as `is_numeric()`, instead of `pd.api.types` or dtype names, and `to_floats()` instead of `astype(float)`, which fails for some columns with missing values.
 
 ## Plots
 

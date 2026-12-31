@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from .. import statistical_utils
+from .._columns import is_numeric
 from ..base import FeatureEngineeringBase
 from ..constants import (
     ALPHA,
@@ -99,7 +100,7 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
             return 'classification'
 
         # Check if numeric
-        if pd.api.types.is_numeric_dtype(target):
+        if is_numeric(target):
             unique_count = target.nunique()
             unique_ratio = unique_count / len(target)
 

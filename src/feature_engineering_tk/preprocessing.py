@@ -10,6 +10,22 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
 
+from ._columns import (
+    countable,
+    has_decimals,
+    is_boolean,
+    is_category,
+    is_extension,
+    is_float,
+    is_infinite,
+    is_integer,
+    is_numeric,
+    is_object,
+    to_dense,
+    to_floats,
+    value_kind,
+    with_fractions,
+)
 from ._operations import iqr_limits, missing_indicator, zscore_limits
 from .base import FeatureEngineeringBase
 from .constants import (
@@ -33,16 +49,13 @@ from .exceptions import (
     ValidationError,
 )
 from .utils import (
-    countable,
     get_numeric_columns,
     get_string_columns,
-    has_decimals,
     require_list,
     require_single_values,
     to_json_types,
     validate_columns,
     validate_numeric_columns,
-    value_kind,
 )
 
 # Configure logging
@@ -64,8 +77,8 @@ def _fill_numbers(df: pd.DataFrame, fill_values: pd.Series) -> None:
     for col, value in fill_values.items():
         if not df[col].isna().any() or pd.isna(value):
             continue
-        if pd.api.types.is_integer_dtype(df[col]) and value % 1 != 0:
-            df[col] = df[col].astype('Float64')  # nullable integers can't hold a fraction
+        if is_integer(df[col]) and value % 1 != 0:
+            df[col] = with_fractions(df[col])
         df[col] = df[col].fillna(value)
 
 
@@ -73,10 +86,8 @@ def _interpolate(values: pd.Series, method: str) -> pd.Series:
     """Fill missing numbers from the values around them."""
     if not isinstance(values.array, (pd.arrays.IntegerArray, pd.arrays.FloatingArray)) or not values.isna().any():
         return values.interpolate(method=method)
-    # pandas 1.5 can't interpolate nullable columns
-    floats = pd.Series(values.to_numpy(dtype=float, na_value=np.nan), index=values.index, name=values.name)
-    dtype = values.dtype if pd.api.types.is_float_dtype(values) else 'Float64'
-    return floats.interpolate(method=method).astype(dtype)
+    dtype = values.dtype if is_float(values) else 'Float64'
+    return to_floats(values).interpolate(method=method).astype(dtype)  # pandas 1.5 can't interpolate nullable columns
 
 
 def _convert(values: pd.Series, dtype: Any) -> pd.Series:
@@ -94,17 +105,17 @@ def _convert(values: pd.Series, dtype: Any) -> pd.Series:
         converted = converted.where(values.notna(), np.nan)
 
     before = _as_numbers(values)
-    if pd.api.types.is_float_dtype(converted) and pd.api.types.is_numeric_dtype(before):
-        if (_infinite(converted) & ~_infinite(before)).any():
+    if is_float(converted) and is_numeric(before):
+        if (is_infinite(converted) & ~is_infinite(before)).any():
             raise ValueError("some numbers are outside the range of the new type")
-    elif pd.api.types.is_integer_dtype(converted) and pd.api.types.is_float_dtype(before):
-        change = (converted.astype(float) - before.astype(float)).abs().fillna(0)
+    elif is_integer(converted) and is_float(before):
+        change = (to_floats(converted) - to_floats(before)).abs().fillna(0)
         if (change >= 1).any():
             raise ValueError("some numbers are outside the range of the new type")
         if (change > 0).any():
             logger.warning(f"Column '{values.name}' has {int((change > 0).sum())} value(s) with decimals. "
                            f"Converting to {dtype} drops the decimals.")
-    elif pd.api.types.is_integer_dtype(converted) and pd.api.types.is_integer_dtype(before):
+    elif is_integer(converted) and is_integer(before):
         if (converted.dropna().astype(object) != before.dropna().astype(object)).any():
             raise ValueError("some numbers are outside the range of the new type")
     return converted
@@ -112,12 +123,11 @@ def _convert(values: pd.Series, dtype: Any) -> pd.Series:
 
 def _placeholder_numbers(values: pd.Series) -> Dict[Any, int]:
     """Return numbers such as -999 that occur repeatedly and lie far outside the other values, with their counts."""
-    if isinstance(values.dtype, pd.SparseDtype):
-        values = values.sparse.to_dense()
+    values = to_dense(values)
     counts = {}
     for number in PLACEHOLDER_NUMBERS:
         is_number = (values == number).fillna(False).astype(bool)
-        others = values[~is_number & ~values.isin(PLACEHOLDER_NUMBERS) & ~_infinite(values)].dropna()
+        others = values[~is_number & ~values.isin(PLACEHOLDER_NUMBERS) & ~is_infinite(values)].dropna()
         if is_number.sum() < MIN_PLACEHOLDER_COUNT or others.empty:
             continue
         low, high = float(others.min()), float(others.max())
@@ -130,7 +140,7 @@ def _are_numbers(text: pd.Series) -> bool:
     """Check whether every text is a number. Codes with leading zeros, such as '01234', are not."""
     if text.empty or text.str.match(r'\s*0\d').any():
         return False
-    numbers = pd.to_numeric(text, errors='coerce').astype(float)
+    numbers = to_floats(pd.to_numeric(text, errors='coerce'))
     return bool(np.isfinite(numbers).all())
 
 
@@ -144,7 +154,7 @@ def _similar_categories(text: pd.Series) -> List[List[str]]:
 
 def _as_numbers(values: pd.Series) -> pd.Series:
     """Return a column's values as numbers if they are numbers or text, whatever its dtype."""
-    if pd.api.types.is_numeric_dtype(values):
+    if is_numeric(values):
         return values
     values = values.astype(object)
     if all(isinstance(value, (str, Number)) for value in values.dropna()):
@@ -152,13 +162,9 @@ def _as_numbers(values: pd.Series) -> pd.Series:
     return values
 
 
-def _infinite(values: pd.Series) -> np.ndarray:
-    return np.isinf(values.astype('Float64').to_numpy(dtype=float, na_value=np.nan))
-
-
 def _lengths(values: pd.Series) -> pd.Series:
     """Return the length of each text or list, and missing for anything else."""
-    if not (isinstance(values.dtype, pd.CategoricalDtype) or pd.api.types.is_object_dtype(values)):
+    if not (is_category(values) or is_object(values)):
         return values.str.len()
     lengths = [len(value) if hasattr(value, '__len__') else np.nan for value in values]
     return pd.Series(lengths, index=values.index, dtype=float if np.nan in lengths else 'int64')
@@ -190,7 +196,7 @@ def _without_punctuation(text: str) -> str:
 
 def _with_text(values: pd.Series, text: pd.Series) -> pd.Series:
     """Return a column with its text replaced, given the new text by position."""
-    if isinstance(values.dtype, pd.CategoricalDtype):
+    if is_category(values):
         values = values.astype(object)
     values = values.copy()
     values.iloc[text.index] = text.to_numpy()
@@ -346,7 +352,7 @@ class DataPreprocessor(FeatureEngineeringBase):
             if fill_value is None:
                 raise ValueError("fill_value must be provided when using 'fill_value' strategy")
             for col in columns:
-                if not isinstance(df_result[col].dtype, pd.CategoricalDtype) or not df_result[col].isna().any():
+                if not is_category(df_result[col]) or not df_result[col].isna().any():
                     continue
                 value = fill_value
                 if isinstance(fill_value, (dict, pd.Series)):  # one value per column
@@ -540,13 +546,13 @@ class DataPreprocessor(FeatureEngineeringBase):
                 # Cap bounds are always float; upcast integer columns first so
                 # the assignment below doesn't raise (pandas >= 3.0 no longer
                 # silently upcasts int64 columns on a float .loc assignment).
-                if pd.api.types.is_integer_dtype(df_result[col]):
-                    df_result[col] = df_result[col].astype(float)
+                if is_integer(df_result[col]):
+                    df_result[col] = to_floats(df_result[col])
 
                 values = df_result[col]
                 limits = iqr_limits(values, multiplier) if method == 'iqr' else zscore_limits(values, threshold)
                 low, high = limits.low, limits.high
-                if isinstance(values.dtype, np.dtype):
+                if not is_extension(values):
                     low, high = values.dtype.type(low), values.dtype.type(high)  # float32 can't hold every float
                 df_result.loc[values < low, col] = low
                 df_result.loc[values > high, col] = high
@@ -557,8 +563,8 @@ class DataPreprocessor(FeatureEngineeringBase):
                 # requires float too; upcast integer columns first so the
                 # assignment below doesn't raise (pandas >= 3.0 no longer
                 # silently upcasts int64 columns on a float .loc assignment).
-                if pd.api.types.is_integer_dtype(df_result[col]):
-                    df_result[col] = df_result[col].astype(float)
+                if is_integer(df_result[col]):
+                    df_result[col] = to_floats(df_result[col])
 
                 if replace_with == 'median':
                     df_result.loc[outlier_mask, col] = df_result[col].median()
@@ -647,9 +653,9 @@ class DataPreprocessor(FeatureEngineeringBase):
             raise ValueError(f"lower bound ({lower}) must be less than upper bound ({upper})")
 
         values = df_result[column]
-        if pd.api.types.is_integer_dtype(values) and pd.api.types.is_extension_array_dtype(values.dtype) \
+        if is_integer(values) and is_extension(values) \
                 and any(bound is not None and bound % 1 != 0 for bound in (lower, upper)):
-            values = values.astype('Float64')  # nullable integers can't hold a fractional bound
+            values = with_fractions(values)
         df_result[column] = values.clip(lower=lower, upper=upper)
         logger.info(f"Clipped '{column}' to range [{lower}, {upper}]")
 
@@ -747,7 +753,7 @@ class DataPreprocessor(FeatureEngineeringBase):
 
             if not isinstance(mask, pd.Series):
                 raise TypeError("Condition must evaluate to a boolean Series")
-            if not pd.api.types.is_bool_dtype(mask) and value_kind(mask) not in ('boolean', 'empty'):
+            if not is_boolean(mask) and value_kind(mask) not in ('boolean', 'empty'):
                 raise TypeError(f"Condition must evaluate to a boolean Series, got {mask.dtype}")
 
             df_result = df_result[mask]
@@ -1183,7 +1189,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         # Infinite values
         numeric_cols = get_numeric_columns(self.df)
         for col in numeric_cols:
-            inf_count = np.isinf(self.df[col]).sum()
+            inf_count = is_infinite(self.df[col]).sum()
             if inf_count > 0:
                 validation['infinite_values'][col] = int(inf_count)
         if validation['infinite_values']:
@@ -1242,7 +1248,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         infinite_counts = {}
         for col in columns:
 
-            inf_count = np.isinf(self.df[col]).sum()
+            inf_count = is_infinite(self.df[col]).sum()
             if inf_count > 0:
                 infinite_counts[col] = int(inf_count)
                 logger.info(f"Column '{col}' has {inf_count} infinite values")

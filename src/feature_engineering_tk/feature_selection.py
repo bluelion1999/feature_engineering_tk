@@ -15,6 +15,7 @@ from sklearn.feature_selection import (
     mutual_info_regression,
 )
 
+from ._columns import is_numeric, to_floats
 from .base import FeatureEngineeringBase
 from .constants import FEATURES_TO_KEEP, HIGH_CORRELATION, RANDOM_STATE, TASKS
 from .exceptions import ColumnNotFoundError, DataTypeError, InvalidMethodError, ValidationError
@@ -27,7 +28,7 @@ logger = logging.getLogger(__name__)
 def _eta_squared(feature: pd.Series, groups: pd.Series) -> float:
     """Share of the feature's variance explained by the groups; NaN if undefined."""
     known = feature.notna() & groups.notna()
-    values = feature[known].astype(float)
+    values = to_floats(feature[known])
     if values.empty:
         return np.nan
 
@@ -49,8 +50,7 @@ def _impute_medians(X: pd.DataFrame) -> pd.DataFrame:
         return X
 
     logger.warning(f"Filling missing values with the column median, for scoring only: {missing}")
-    # Nullable integer columns cannot hold a fractional median
-    filled = X[missing].astype(float)
+    filled = to_floats(X[missing])
     X = X.copy()
     X[missing] = filled.fillna(filled.median()).fillna(0.0)
     return X
@@ -184,13 +184,11 @@ class FeatureSelector(FeatureEngineeringBase):
         absolute correlation otherwise. Undefined strengths are returned as -1.
         """
         target = self.df[self.target_column]
-        is_numeric = (pd.api.types.is_numeric_dtype(target)
-                      and not pd.api.types.is_bool_dtype(target))
 
-        if task == 'classification' or not is_numeric:
+        if task == 'classification' or not is_numeric(target, booleans=False):
             strength = pd.Series({col: _eta_squared(self.df[col], target) for col in feature_cols})
         else:
-            strength = self.df[feature_cols].astype(float).corrwith(target.astype(float), method=method).abs()
+            strength = to_floats(self.df[feature_cols]).corrwith(to_floats(target), method=method).abs()
 
         # Rounding keeps floating point noise from deciding between equal features
         return strength.astype(float).round(10).fillna(-1.0)
@@ -279,7 +277,7 @@ class FeatureSelector(FeatureEngineeringBase):
         if self.target_column not in self.df.columns:
             raise ColumnNotFoundError(self.target_column, available_columns=list(self.df.columns))
 
-        if not pd.api.types.is_numeric_dtype(self.df[self.target_column]):
+        if not is_numeric(self.df[self.target_column]):
             raise DataTypeError(
                 self.target_column,
                 'numeric',
@@ -295,7 +293,7 @@ class FeatureSelector(FeatureEngineeringBase):
             self.selected_features = []
             return []
 
-        correlations = self.df[feature_cols].astype(float).corrwith(self.df[self.target_column].astype(float), method=method).abs()
+        correlations = to_floats(self.df[feature_cols]).corrwith(to_floats(self.df[self.target_column]), method=method).abs()
         correlations = correlations.sort_values(ascending=False)
 
         selected = _with_scores(correlations.to_dict())[:k]

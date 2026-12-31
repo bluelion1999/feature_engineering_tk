@@ -36,7 +36,6 @@ Measured with `python -m benchmarks.roadmap_evidence`, on made-up data where the
 
 | Foundation | What it does | Size |
 |---|---|---|
-| Column module | One place that handles missing, infinite, nullable and pyarrow values | M |
 | Steps as scikit-learn transformers | One class per operation, used by the pipeline, `FeatureEngineer` and `DataPreprocessor` | L |
 
 The core features are built and in the [changelog](../CHANGELOG.md): the `select` and `clean_text` steps, column groups, tuning of single options, cyclical dates and more data quality checks.

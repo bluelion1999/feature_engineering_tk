@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).parents[1]
 PACKAGE = ROOT / 'src' / 'feature_engineering_tk'
 MAP_PATH = ROOT / 'docs' / 'development' / 'code-map.md'
-SHARED = ['utils', '_operations', 'statistical_utils']  # Where functions for several modules belong
+SHARED = ['_columns', 'utils', '_operations', 'statistical_utils']  # Where functions for several modules belong
 
 HEADER = """# Code map
 
@@ -73,8 +73,8 @@ def render():
         names = [f'`{name}`' for name, layer in sorted(layers.items()) if layer == number]
         lines.append(f"| {number} | {', '.join(names)} |")
 
-    foundation = {'base', 'constants', 'exceptions', 'utils'}
-    lines += ['', '## Dependencies', '', 'Almost every module uses `base`, `constants`, `exceptions` and `utils`, '
+    foundation = {'_columns', 'base', 'constants', 'exceptions', 'utils'}
+    lines += ['', '## Dependencies', '', 'Almost every module uses `_columns`, `base`, `constants`, `exceptions` and `utils`, '
               'so their arrows are left out.', '', '```mermaid', 'graph TD']
     arrows = {(_group(name), _group(other)) for name, others in imports.items() for other in others}
     lines += [f'    {name} --> {other}' for name, other in sorted(arrows)

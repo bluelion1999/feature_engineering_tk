@@ -7,6 +7,8 @@ import numpy as np
 import pandas as pd
 from sklearn.preprocessing import LabelEncoder, OneHotEncoder, OrdinalEncoder
 
+from ._columns import value_kind
+
 
 def _as_objects(X: pd.DataFrame) -> pd.DataFrame:
     """Return X as Python objects, with every kind of missing value as NaN."""
@@ -20,8 +22,7 @@ def _as_text(X: pd.DataFrame) -> pd.DataFrame:
 
 def _holds_numbers(values: pd.Series) -> bool:
     """Check whether a column's values are numbers, whatever its dtype. Text such as '1' is not."""
-    kind = pd.api.types.infer_dtype(values.astype(object), skipna=True)
-    return kind in ('integer', 'floating', 'mixed-integer-float')
+    return value_kind(values) in ('integer', 'floating', 'mixed-integer-float')
 
 
 def _as_number(text: str) -> Optional[Decimal]:

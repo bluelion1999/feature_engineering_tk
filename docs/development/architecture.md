@@ -5,6 +5,7 @@ The [code map](code-map.md) shows how the modules depend on each other and which
 | Module | Responsibility |
 |---|---|
 | `base.py` | `FeatureEngineeringBase`: validates and copies the DataFrame, `get_dataframe()` |
+| `_columns.py` | What a column's values are, whatever their type: checks, and conversion to floats |
 | `utils.py` | Shared column validation and selection, category encoding for scoring |
 | `constants.py` | Every threshold, default and list of choices |
 | `exceptions.py` | Exceptions, all under `MLToolkitError` |
@@ -27,7 +28,7 @@ The [code map](code-map.md) shows how the modules depend on each other and which
 - A number that is a decision goes in `constants.py`. Class attributes such as `TargetAnalyzer.MAX_NUMERIC_CLASSES` take their value from there, so that users can change them.
 - `FeaturePipeline` is a scikit-learn estimator, so `__init__` only stores `steps`. A new step needs a class, an entry in `STEPS`, a row in the [guide](../guides/pipelines.md) and a line in `ALL_STEPS` in the tests, which checks it against the whole contract. A step that learns from the target overrides `fit_apply()` instead of `fit()` and needs its own tests, as in `tests/test_target_encoding.py`.
 - The other five main classes inherit from `FeatureEngineeringBase`. Don't write another `__init__` check, `get_dataframe()` or `_finish()`.
-- Column checks go through `utils.py`, so that every class treats dtypes the same way.
+- Only `_columns.py` inspects types, so that every class treats a column the same way. `tests/test_structure.py` checks this. Choosing and validating columns by name goes through `utils.py`.
 - Outlier detection and VIF live in `DataAnalyzer`. `DataPreprocessor` and `TargetAnalyzer` delegate to it.
 - Group comparisons go through `_compare_groups()` in `target_analyzer/statistical.py`, which chooses the test. [Statistics](../guides/statistics.md) describes the rules.
 

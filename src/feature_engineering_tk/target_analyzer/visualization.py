@@ -14,8 +14,9 @@ import seaborn as sns
 from matplotlib.figure import Figure
 from scipy import stats
 
+from .._columns import NUMBER_KINDS, is_extension, is_numeric, is_object, to_floats, value_kind, without_infinite
 from ..exceptions import DataTypeError, InvalidMethodError
-from ..utils import NUMBER_KINDS, validate_columns, value_kind, without_infinite
+from ..utils import validate_columns
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -164,11 +165,11 @@ class VisualizationMixin:
             logger.warning("No data available for plotting")
             return None
 
-        plain = isinstance(data[feature].dtype, np.dtype) and data[feature].dtype != object
+        plain = not is_extension(data[feature]) and not is_object(data[feature])
         if (kind in NUMBER_KINDS and not plain) or (kind == 'boolean' and plot_type == 'box'):
             # Older versions of seaborn can't plot nullable and object columns, and booleans have no quartiles
             data = data.copy()
-            data[feature] = data[feature].astype(object).where(data[feature].notna(), np.nan).astype(float)
+            data[feature] = to_floats(data[feature])
 
         fig, ax = plt.subplots(figsize=figsize)
 
@@ -181,9 +182,9 @@ class VisualizationMixin:
         elif plot_type == 'hist':
             known = data[[feature, self.target_column]].dropna()
             bins = 20
-            if pd.api.types.is_numeric_dtype(known[feature]) and len(known):
+            if is_numeric(known[feature]) and len(known):
                 # The same bins for every class, so that bar heights can be compared
-                known[feature] = known[feature].astype(float)
+                known[feature] = to_floats(known[feature])
                 bins = np.histogram_bin_edges(known[feature], bins=bins)
             for cls, class_data in known.groupby(self.target_column, observed=True)[feature]:
                 ax.hist(class_data, alpha=0.5, label=f'Class {cls}', bins=bins)

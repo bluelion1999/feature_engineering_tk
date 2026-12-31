@@ -12,6 +12,7 @@ import pandas as pd
 from scipy import stats
 
 from .. import statistical_utils
+from .._columns import countable, to_floats
 from ..constants import (
     ALPHA,
     LARGE_DATASET_ROWS,
@@ -20,7 +21,7 @@ from ..constants import (
     MEDIUM_CARDINALITY,
     SMALL_DATASET_ROWS,
 )
-from ..utils import countable, get_feature_columns, get_numeric_columns
+from ..utils import get_feature_columns, get_numeric_columns
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -37,7 +38,7 @@ def _curvature(x: pd.Series, y: pd.Series) -> Optional[Dict[str, float]]:
         Dict with linear_r2, quadratic_r2 and pvalue, or None if a squared term
         can't be estimated: too few distinct values, or one row decides the fit.
     """
-    pairs = pd.DataFrame({'x': x, 'y': y}).astype(float).replace([np.inf, -np.inf], np.nan).dropna()
+    pairs = to_floats(pd.DataFrame({'x': x, 'y': y})).replace([np.inf, -np.inf], np.nan).dropna()
     x_values, y_values = pairs['x'].to_numpy(), pairs['y'].to_numpy()
     n = len(pairs)
     if n <= 20 or len(np.unique(x_values)) < 3 or y_values.min() == y_values.max():
@@ -79,7 +80,7 @@ def _binned_pvalue(x: pd.Series, y: pd.Series) -> float:
     Returns:
         The p-value, or NaN if the data can't support 3 bins
     """
-    values = x.astype(float).to_numpy(dtype=float, na_value=np.nan)
+    values = to_floats(x).to_numpy()
     known = np.isfinite(values) & y.notna().to_numpy()
     values = values[known]
     classes, names = pd.factorize(y[known])

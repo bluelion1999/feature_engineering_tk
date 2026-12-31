@@ -80,3 +80,15 @@ def test_choices_are_not_repeated(module):
               if isinstance(node, (ast.List, ast.Tuple))
               and tuple(getattr(item, 'value', None) for item in node.elts) in choices]
     assert not copies, 'Use the list in constants.py'
+
+
+@pytest.mark.parametrize('module', sorted(set(MODULES) - {'_columns.py'}))
+def test_only_the_column_module_inspects_types(module):
+    allowed = ('pd.api.types.is_list_like', 'pd.api.types.pandas_dtype')  # these read arguments, not columns
+    found = []
+    for node in ast.walk(MODULES[module]):
+        code = ast.unparse(node) if isinstance(node, (ast.Attribute, ast.Call)) else ''
+        is_check = code.startswith('pd.api.types.') and not code.startswith(allowed)
+        if is_check or (code.startswith('isinstance(') and '.dtype,' in code):
+            found.append(f'line {node.lineno}: {code}')
+    assert not found, 'Use or add a function in _columns.py'

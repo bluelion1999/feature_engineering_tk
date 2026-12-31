@@ -30,7 +30,7 @@ from .target_analyzer import TargetAnalyzer
 from .time_features import create_time_features
 from .utils import _check_versions
 
-__version__ = '3.4.0'
+__version__ = '3.5.0'
 
 _check_versions()
 

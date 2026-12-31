@@ -15,11 +15,12 @@ pip install feature-engineering-tk
 | Class | Use it to |
 |---|---|
 | `DataAnalyzer` | Explore any dataset: missing values, outliers, correlations, column type suggestions |
-| `TargetAnalyzer` | Relate features to a target with suitable statistical tests, get feature and model suggestions, export reports |
+| `TargetAnalyzer` | Relate features to a target with suitable statistical tests, get feature and model suggestions, turn them into a pipeline, export reports with plots |
 | `DataPreprocessor` | Clean data with chainable steps and keep a record of each one |
 | `FeatureEngineer` | Encode, scale and create features, and save fitted encoders and scalers |
 | `FeatureSelector` | Choose features by correlation, statistical test or importance |
 | `FeaturePipeline` | Learn steps from training data and apply them to new data, in scikit-learn pipelines too |
+| `create_time_features()` | Past values and rolling averages for data over time, without looking ahead |
 | `compare_datasets()`, `summarize_dataset()`, `find_overlap()` | Find columns that changed in new data, and test rows that are also in the training data |
 
 ## Quick start

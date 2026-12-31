@@ -49,6 +49,7 @@ def test_plots_can_be_left_out(analyzer, tmp_path):
 
 def test_html_needs_no_other_files(analyzer, tmp_path):
     text = export(analyzer, tmp_path)
+    text = re.sub(r'base64,[^"]+', '', text)  # the data of a picture can hold any letters
     assert not re.search(r'(src|href)="(?!data:)', text) and 'http' not in text
     assert text.count('<details') == text.count('</details>') and text.count('<div') == text.count('</div>')
 

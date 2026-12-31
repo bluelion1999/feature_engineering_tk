@@ -36,7 +36,7 @@ python docs/generate_code_map.py               # after adding a module or a shar
 3. **Raise, don't hide.** Never catch a failure and return an empty result. For an unknown column, log a warning and continue.
 4. **Use `logger`, not `print()`**, and exceptions from `exceptions.py` for invalid values.
 5. **Use the helpers in `utils.py`** for column checks. Don't compare dtype names; pandas 3, nullable and PyArrow types all differ.
-6. **Expect missing values, constant columns and zero variance.** Undefined statistics stay NaN.
+6. **Expect missing values, constant columns and zero variance.** Undefined statistics stay NaN. Reject data without a clear meaning, such as repeated column names, instead of working around it ([rule](docs/development/conventions.md#bad-data)).
 7. **Seed anything random**, and never touch NumPy's global random state.
 8. **New statistics need a simulation** in `tests/test_calibration.py` showing a nominal error rate or coverage.
 9. **Support Python 3.8** and the minimum versions in `pyproject.toml`.

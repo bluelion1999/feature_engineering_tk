@@ -29,6 +29,7 @@ from .utils import (
     countable,
     has_decimals,
     require_list,
+    require_single_values,
     to_json_types,
     value_kind
 )
@@ -337,6 +338,7 @@ class DataPreprocessor(FeatureEngineeringBase):
 
         elif strategy == 'mode':
             for col in columns:
+                require_single_values(df_result[col], col)
                 mode_val = df_result[col].mode()
                 if len(mode_val) > 0:
                     if len(mode_val) > 1:
@@ -769,7 +771,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         validate_columns(df_result, list(rename_map))  # warns about unknown names
         new_names = pd.Index([rename_map.get(col, col) for col in df_result.columns])
         repeated = list(new_names[new_names.duplicated()].unique())
-        if repeated and df_result.columns.is_unique:
+        if repeated:
             raise ValidationError(f"Renaming would give several columns the same name: {repeated}")
         df_result = df_result.rename(columns=rename_map)
 

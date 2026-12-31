@@ -40,6 +40,20 @@ def method_name(self, columns: List[str], inplace: bool = False) -> Union[pd.Dat
 - Let failures reach the caller. Don't catch one and return an empty result, which looks like a valid answer.
 - Use `logger`, not `print()`, except in functions whose purpose is to print.
 
+## Bad data
+
+Decide by what the data means, not by whether code could be made to work:
+
+| The data | Do | Examples |
+|---|---|---|
+| Has no single correct meaning, or makes the calculation impossible | Raise, and say how to fix it | Repeated column names, lists in cells, infinite values where a step learns from numbers, text where numbers are needed |
+| Is suspicious, but could be right | Warn, or list it in a report | Duplicate rows, constant columns, sparse columns |
+| Is normal in real tables | Handle it, and test it | Missing values, outliers, rare categories, repeated index labels |
+
+- Check at the entrance: `FeatureEngineeringBase` and `FeaturePipeline` check column names once, so methods can rely on them. For columns, use `require_finite()` and `require_single_values()` from `utils.py`.
+- Don't add code that makes the first kind work.
+- Never drop or fill values without telling the user.
+
 ## Numbers
 
 - Give thresholds, and defaults that several functions share, a name in `constants.py`. Numbers that are part of a formula stay there.

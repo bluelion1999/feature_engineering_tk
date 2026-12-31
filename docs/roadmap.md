@@ -61,6 +61,7 @@ GridSearchCV(make_pipeline(pipeline, model), {'featurepipeline__select__k': [10,
 | Column groups | `'numeric'`, `'text'`, `'datetime'` or `'all'` instead of a list, decided in training | S |
 | Tuning one option | `GridSearchCV` can change `select__k`. Today it can only swap the whole list of steps. Repeated steps need a rule for their names | S, with the foundation |
 | `clean_text` step | The `clean_string_columns()` operations, so `'NYC '` and `'nyc'` are one category in new data too | S |
+| More data quality checks | `validate_data_quality()` also finds placeholder codes such as -999, numbers stored as text, and categories that differ only in case or spaces. It reports them and changes nothing | S |
 | Cyclical dates | Sine and cosine of hour, weekday and month, so December is next to January | S |
 
 | Extras | What it does | Size |

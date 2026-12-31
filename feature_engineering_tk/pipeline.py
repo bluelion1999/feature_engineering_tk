@@ -14,6 +14,7 @@ from .exceptions import (
     TransformerNotFittedError,
     ValidationError,
 )
+from .utils import require_unique_names
 
 logger = logging.getLogger(__name__)
 
@@ -152,8 +153,7 @@ class FeaturePipeline(TransformerMixin, BaseEstimator):
         if not isinstance(X, pd.DataFrame):
             raise TypeError(f"X must be a pandas DataFrame, got {type(X).__name__}. If it comes from another "
                             "scikit-learn transformer, call set_output(transform='pandas') on that one.")
-        if not X.columns.is_unique:
-            raise ValidationError(f"Column names must be unique. Repeated: {list(X.columns[X.columns.duplicated()])}")
+        require_unique_names(X)
 
 
 def _require_columns(X: pd.DataFrame, columns: List[str]) -> None:

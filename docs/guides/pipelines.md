@@ -122,7 +122,7 @@ Only load files you trust, and load them with the same package versions that sav
 | A category not seen in training | All zeros for `onehot`, -1 for `ordinal`, the overall average for `target_encode`, with a warning. `'other'` for `group_rare` |
 | A group not seen in training | Missing, with a warning |
 | Values below what `log` or `sqrt` can handle | Missing, with a warning |
-| Infinite numbers | `ValidationError` from `scale`. In training, from every step that learns from numbers, except `cap_outliers` with `iqr` |
+| Infinite numbers | `InfiniteValuesError` from `scale`. In training, from every step that learns from numbers, except `cap_outliers` with `iqr` |
 | Numbers beyond the training range | The first or last bin, or missing if you gave the edges |
 
 Add an `impute` step after `aggregate`, `log` or `sqrt` if your model can't handle missing values.

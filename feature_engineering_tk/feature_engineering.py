@@ -14,11 +14,14 @@ from ._operations import DATETIME_PARTS, SCALERS, aggregation_name, log_offset
 from .base import FeatureEngineeringBase
 from .constants import BINNING_STRATEGIES, HIGH_CARDINALITY_COUNT, POLYNOMIAL_DEGREE, RATIO_EPSILON
 from .utils import (
+    require_finite,
     require_list,
+    require_single_values,
     validate_columns,
     validate_numeric_columns
 )
 from .exceptions import (
+    DataTypeError,
     ValidationError,
     InvalidMethodError,
     TransformerNotFittedError,
@@ -208,6 +211,7 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         encoders = {}
         for col in valid_cols:
+            require_single_values(df_result[col], col)
             unique_count = df_result[col].nunique()
             if unique_count > self.HIGH_CARDINALITY_WARNING_THRESHOLD:
                 logger.warning(f"Column '{col}' has {unique_count} unique values. "
@@ -291,6 +295,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         if not pd.isna(known).any():
             # A missing category is encoded as NaN instead of as an unknown value
             known = np.append(known, np.nan)
+        require_single_values(df_result[column], column)
         encoder = ObjectOrdinalEncoder(
             categories=[known],
             handle_unknown='use_encoded_value',
@@ -377,6 +382,8 @@ class FeatureEngineer(FeatureEngineeringBase):
         if not valid_cols:
             return df_result if not inplace else self
 
+        for col in valid_cols:
+            require_finite(df_result[col], col)
         df_result[valid_cols] = scaler.fit_transform(df_result[valid_cols])
         self.scalers[self._scaler_key(method, valid_cols)] = scaler
         logger.info(f"Scaled {len(valid_cols)} columns using {method} method")
@@ -484,6 +491,8 @@ class FeatureEngineer(FeatureEngineeringBase):
                 duplicates='drop', returns an all-NaN column with no warning
                 at all. Use strategy='uniform' instead, which produces a
                 single degenerate-but-valid bin for constant data.
+            ValidationError: If the column has no values
+            InfiniteValuesError: If bins is a number and the column has infinite values
         """
         if strategy not in BINNING_STRATEGIES:
             raise ValueError("strategy must be 'quantile' or 'uniform'")
@@ -496,6 +505,13 @@ class FeatureEngineer(FeatureEngineeringBase):
             return df_result if not inplace else self
 
         counted = isinstance(bins, (int, np.integer))
+        values = df_result[column]
+        if values.isna().all():
+            raise ValidationError(f"Column '{column}' has no values to bin")
+        if pd.api.types.is_bool_dtype(values) and values.isna().any():
+            raise DataTypeError(column, 'numeric', str(values.dtype))
+        if counted:
+            require_finite(values, column)
         if strategy == 'quantile' and counted and df_result[column].nunique(dropna=True) == 1:
             raise ConstantColumnError(column, 'quantile binning')
 

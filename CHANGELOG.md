@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A [roadmap](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/roadmap.md) for 3.3 to 4.0.
 
+- `InfiniteValuesError`, which names the column. It is also a `ValueError` and a `ValidationError`, so existing code still catches it.
+
 ### Fixed
 
 - `handle_outliers(method='iqr', action='cap')` crashed on `float32` columns with pandas 3. Capped `float32` columns now stay `float32` with every version of pandas.
@@ -18,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Repeated column names raise `ValidationError`** as soon as a DataFrame is passed to any class. Some methods used to accept them, others crashed or mixed the columns up. Rename them, or keep the first of each with `df.loc[:, ~df.columns.duplicated()]`.
+- Problems in the data now give an error that names the column and says what to do: infinite values when scaling, binning or selecting features, lists in cells when encoding or filling, and text or dates passed to `cohens_d()`, `eta_squared()` or `calculate_mean_ci()`. These used to be errors from pandas, NumPy or scikit-learn. For text passed to these three functions, the error is no longer a `ValueError`.
+- `create_binning()` raises `ValidationError` for a column without values, instead of adding an empty column.
+- Sparse columns give a warning, because many methods don't support them.
+- `DataTypeError` is also a `TypeError`.
 - Thresholds, defaults and shared calculations are each defined in one place. Results don't change.
 - `handle_outliers(action='cap')` logs the limits it used.
 

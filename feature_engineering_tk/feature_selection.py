@@ -14,7 +14,8 @@ from .constants import FEATURES_TO_KEEP, HIGH_CORRELATION, RANDOM_STATE, TASKS
 from .utils import (
     encode_categories,
     get_numeric_columns,
-    get_feature_columns
+    get_feature_columns,
+    require_finite
 )
 from .exceptions import ColumnNotFoundError, DataTypeError, InvalidMethodError, ValidationError
 
@@ -40,6 +41,8 @@ def _eta_squared(feature: pd.Series, groups: pd.Series) -> float:
 
 def _impute_medians(X: pd.DataFrame) -> pd.DataFrame:
     """Fill missing numeric values with column medians (0 if a column has no values)."""
+    for col in X.columns:
+        require_finite(X[col], col)
     missing = [col for col in X.columns if X[col].isna().any()]
     if not missing:
         return X
@@ -147,6 +150,9 @@ class FeatureSelector(FeatureEngineeringBase):
             logger.warning("No numeric features available for variance-based selection")
             self.selected_features = []
             return []
+
+        for col in feature_cols:
+            require_finite(self.df[col], col)
 
         selector = VarianceThreshold(threshold=threshold)
         try:
@@ -427,8 +433,9 @@ class FeatureSelector(FeatureEngineeringBase):
             ValueError: If target_column is not set
             ValidationError: If k is not a whole number from 0 up
             ColumnNotFoundError: If target_column is not found in the dataframe
+            InfiniteValuesError: If a feature has infinite values
             Exception: Errors from the model are not caught, such as a ValueError
-                for infinite values or for text labels with task='regression'
+                for text labels with task='regression'
         """
         _check_k(k)
         _check_task(task)

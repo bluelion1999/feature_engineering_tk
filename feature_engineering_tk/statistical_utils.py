@@ -44,7 +44,7 @@ from .constants import (
     RANDOM_STATE,
     VARIANCE_EXPLAINED_LIMITS
 )
-from .exceptions import InsufficientDataError
+from .exceptions import DataTypeError, InsufficientDataError
 from .utils import effect_size_name
 
 logger = logging.getLogger(__name__)
@@ -60,6 +60,21 @@ def _known_values(data: Any) -> np.ndarray:
         # Differences between unsigned integers can't be negative, which gives wrong results in scipy
         values = values.astype(np.int64 if values.dtype.itemsize < 8 else float)
     return values[~np.isnan(values)]
+
+
+def _known_numbers(data: Any, durations: bool = False) -> np.ndarray:
+    """Return the values that are not missing. Raise DataTypeError if they can't be averaged as numbers."""
+    try:
+        values = _known_values(data)
+    except (TypeError, ValueError) as error:
+        raise DataTypeError(getattr(data, 'name', None), 'numbers', _type_name(data)) from error
+    if values.dtype.kind == 'M' or (values.dtype.kind == 'm' and not durations):
+        raise DataTypeError(getattr(data, 'name', None), 'numbers', _type_name(data))
+    return values
+
+
+def _type_name(data: Any) -> str:
+    return str(getattr(data, 'dtype', type(data).__name__))
 
 
 def _is_constant(values: np.ndarray) -> bool:
@@ -549,8 +564,8 @@ def cohens_d(group1: Union[np.ndarray, pd.Series],
         'medium'
     """
     # Clean data
-    g1_clean = _known_values(group1)
-    g2_clean = _known_values(group2)
+    g1_clean = _known_numbers(group1)
+    g2_clean = _known_numbers(group2)
 
     # Calculate means
     mean1 = np.mean(g1_clean)
@@ -627,7 +642,7 @@ def eta_squared(groups: List[Union[np.ndarray, pd.Series]],
     """
     # Calculate from raw data if groups provided
     if groups is not None:
-        groups_clean = [_known_values(g) for g in groups]
+        groups_clean = [_known_numbers(g, durations=True) for g in groups]
         all_data = np.concatenate(groups_clean)
 
         # Calculate SS_between and SS_total
@@ -925,7 +940,7 @@ def calculate_mean_ci(data: Union[np.ndarray, pd.Series],
         Mean: 99.23 [95.12, 103.34]
     """
     # Clean data
-    data_clean = _known_values(data)
+    data_clean = _known_numbers(data)
 
     n = len(data_clean)
     if n < 2:

@@ -14,6 +14,18 @@ df = pd.DataFrame({
 })
 ```
 
+## Data that is rejected
+
+Some problems have no safe automatic fix, so the library stops and says what is wrong:
+
+| Problem | Error | What to do |
+|---|---|---|
+| Several columns with the same name | `ValidationError`, as soon as you pass the DataFrame | Rename them, or keep the first of each with `df.loc[:, ~df.columns.duplicated()]` |
+| Infinite values, when scaling, binning or selecting features | `InfiniteValuesError` | Find them with `detect_infinite_values()`, then replace them with NaN or a limit |
+| Lists or dictionaries in cells, when encoding or filling | `DataTypeError` | Split them with `df.explode()` or into columns |
+
+Sparse columns give a warning, because many methods don't support them. Missing values are normal input and are not rejected.
+
 ## Keeping the result
 
 By default a method returns a changed copy and leaves the preprocessor as it was. Pass `inplace=True` to change the preprocessor and chain calls.

@@ -11,7 +11,7 @@ import pandas as pd
 import numpy as np
 
 from .constants import EFFECT_SIZE_NAMES, ID_DISTINCT_RATIO, ID_MIN_DISTINCT
-from .exceptions import ColumnNotFoundError
+from .exceptions import ColumnNotFoundError, DataTypeError, InfiniteValuesError, ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -66,14 +66,42 @@ def validate_and_copy_dataframe(df: pd.DataFrame) -> pd.DataFrame:
 
     Raises:
         TypeError: If input is not a pandas DataFrame
+        ValidationError: If several columns have the same name
     """
     if not isinstance(df, pd.DataFrame):
         raise TypeError("Input must be a pandas DataFrame")
+    require_unique_names(df)
+
+    sparse = [col for col, dtype in df.dtypes.items() if isinstance(dtype, pd.SparseDtype)]
+    if sparse:
+        logger.warning(f"Columns {sparse} are sparse, which many methods don't support. "
+                       "Convert each with df[column].sparse.to_dense().")
 
     if df.empty:
         logger.warning("Initializing with empty DataFrame")
 
     return df.copy()
+
+
+def require_unique_names(df: pd.DataFrame) -> None:
+    """Raise ValidationError if several columns have the same name."""
+    if not df.columns.is_unique:
+        repeated = list(df.columns[df.columns.duplicated()].unique())
+        raise ValidationError(f"Column names must be unique, but these are repeated: {repeated}. Rename them, or keep "
+                              "the first of each with df.loc[:, ~df.columns.duplicated()].")
+
+
+def require_finite(values: pd.Series, column: str, **advice: str) -> None:
+    """Raise InfiniteValuesError if a column has infinite values."""
+    if is_infinite(values).any():
+        raise InfiniteValuesError(column, **advice)
+
+
+def require_single_values(values: pd.Series, column: str) -> None:
+    """Raise DataTypeError if cells hold lists, dictionaries or other collections."""
+    if countable(values) is not values:
+        raise DataTypeError(column, 'single values. Split lists into rows with df.explode() or into columns',
+                            'collections in its cells')
 
 
 def require_list(name: str, value: Any) -> None:
@@ -381,7 +409,7 @@ def countable(data: Union[pd.Series, pd.DataFrame]) -> Union[pd.Series, pd.DataF
     with their text. Everything else is unchanged.
     """
     if isinstance(data, pd.DataFrame):
-        columns = [data.iloc[:, i] for i in range(data.shape[1])]
+        columns = [data[name] for name in data.columns]
         counted = [countable(column) for column in columns]
         if all(new is old for new, old in zip(counted, columns)):
             return data

@@ -46,7 +46,7 @@ from .exceptions import (
     ValidationError,
 )
 from .feature_engineering import FeatureEngineer, flag_values
-from .utils import require_list
+from .utils import require_finite, require_list, require_single_values
 
 logger = logging.getLogger(__name__)
 
@@ -83,9 +83,8 @@ def _known_floats(X: pd.DataFrame, column: str) -> pd.Series:
 
 
 def _require_finite(values: pd.Series, column: str) -> None:
-    if np.isinf(values).any():
-        raise ValidationError(f"Column '{column}' contains infinite values. Replace them, or limit them "
-                              "with an earlier 'cap_outliers' step that uses method='iqr'.")
+    require_finite(values, column, advice="Replace them, or limit them with an earlier 'cap_outliers' step "
+                                          "that uses method='iqr'.")
 
 
 def _require_values(X: pd.DataFrame, column: str) -> None:
@@ -116,6 +115,7 @@ def _warn_unknown(values: pd.Series, positions: np.ndarray, result: str) -> None
 
 def _categories(values: pd.Series) -> List[Any]:
     """Return the distinct values in the order pd.get_dummies() uses."""
+    require_single_values(values, values.name)
     return list(pd.Categorical(values).categories)
 
 

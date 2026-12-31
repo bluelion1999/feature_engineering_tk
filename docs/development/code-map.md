@@ -41,6 +41,8 @@ Look here before writing a helper.
 
 | Function | Defined in | Used by |
 |---|---|---|
+| `require_finite()` | `utils` | `_pipeline_steps`, `feature_engineering`, `feature_selection` |
+| `require_single_values()` | `utils` | `_pipeline_steps`, `feature_engineering`, `preprocessing` |
 | `require_list()` | `utils` | `_pipeline_steps`, `feature_engineering`, `preprocessing` |
 | `effect_size_name()` | `utils` | `statistical_utils`, `target_analyzer/statistical` |
 | `validate_columns()` | `utils` | `data_analysis`, `feature_engineering`, `preprocessing`, `target_analyzer/statistical`, `target_analyzer/visualization` |

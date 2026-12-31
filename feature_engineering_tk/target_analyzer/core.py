@@ -8,12 +8,12 @@ and distribution analysis methods.
 import pandas as pd
 import numpy as np
 import logging
-from typing import Dict, Any, Optional
+from typing import Any, Dict, Optional, Tuple
 from scipy import stats
 
 from ..base import FeatureEngineeringBase
 from ..data_analysis import DataAnalyzer
-from ..exceptions import ColumnNotFoundError
+from ..exceptions import ColumnNotFoundError, ValidationError
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -379,3 +379,32 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
         lines.append("")
         lines.append("=" * 80)
         return "\n".join(lines)
+
+    def _match_predictions(self, predictions: Any) -> Tuple[pd.Series, pd.Series]:
+        """Return the target and the predictions for the rows where both are known, in the same order."""
+        actual = self.df[self.target_column]
+        if isinstance(predictions, pd.Series):
+            if not predictions.index.equals(actual.index):
+                if not (predictions.index.is_unique and actual.index.is_unique):
+                    raise ValidationError("Predictions can't be matched to the rows, because index labels are repeated "
+                                          "and the two indexes differ")
+                unknown = int((~predictions.index.isin(actual.index)).sum())
+                if unknown:
+                    raise ValidationError(f"{unknown} of {len(predictions)} predictions have an index label that isn't "
+                                          "in the data. Give them the index of the data, or pass an array")
+                actual = actual.loc[predictions.index]
+            values = predictions
+        else:
+            values = pd.Series(np.asarray(predictions).squeeze().reshape(-1))
+            if len(values) != len(actual):
+                actual = actual.dropna()
+            if len(values) != len(actual):
+                raise ValidationError(f"Got {len(values)} predictions for {len(self.df)} rows")
+
+        actual = actual.astype('Float64').to_numpy(dtype=float, na_value=np.nan)
+        values = values.astype('Float64').to_numpy(dtype=float, na_value=np.nan)
+        missing = int((np.isnan(values) & ~np.isnan(actual)).sum())
+        if missing:
+            logger.warning(f"Leaving out {missing} rows with a missing prediction")
+        known = ~np.isnan(actual) & ~np.isnan(values)
+        return pd.Series(actual[known]), pd.Series(values[known])

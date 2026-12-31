@@ -18,6 +18,8 @@
 | Read `"True"`, `"False"`, `"0"` or `NaN` from a JSON report (3.1.2 and earlier) | Expect `true`, `false`, `0` and `null` |
 | Use `remove_high_cardinality_columns()` to drop decimal columns (3.1.2 and earlier) | Drop them with `drop_columns()` |
 | Convert text to `bool` with `convert_dtypes()` (3.1.2 and earlier) | Map the text to `True` and `False` first |
+| Have p-values from `TargetAnalyzer` for regression data with repeated index labels (3.1.2 and earlier) | Run the analysis again, because they were far too small |
+| Pass predictions with another index to `analyze_residuals()` or `plot_residuals()` (3.1.2 and earlier) | Pass an array in row order, or give them the index of the data |
 | Rely on `convert_dtypes()`, `create_datetime_features()` or `create_aggregations()` skipping what fails (3.1.0 and earlier) | Catch `ValidationError`, or fix the input |
 
 VIF values change, because they are now computed with an intercept. Earlier values were wrong for most data.

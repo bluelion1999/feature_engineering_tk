@@ -14,6 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **P-values were far too small for regression when rows shared index labels**, which is common after `pd.concat()`. `analyze_feature_correlations()`, `analyze_feature_target_relationship()` and the reports counted such rows several times. With every label used twice, 18.5% of unrelated features were called significant instead of 5%. The correlations themselves were right. `plot_feature_vs_target()` drew the extra points too.
+- **Text features were missing from classification results when rows shared index labels**, with only a log warning.
+- **`analyze_residuals()` and `plot_residuals()` could compare the wrong rows** when the predictions had another index than the data. They now raise `ValidationError`. They also accept arrays, such as the result of `model.predict()`, and leave out missing predictions with a warning.
+- **`analyze_feature_correlations()` returned nothing for an unknown `method`.** It now raises `InvalidMethodError`.
+- **`FeatureSelector`:**
+  - `get_feature_importance_df()` could return the scores of an earlier method after a method was run again.
+  - `select_by_target_correlation()` and `select_by_statistical_test()` selected features without a score, such as constant ones, when `k` was large enough.
+  - A misspelled `task`, such as `'Classification'`, was taken as regression. It now raises `InvalidMethodError`.
+  - A negative `k` selected all but the last features. It now raises `ValidationError`.
+  - Variance scores now use the same formula as the threshold they are compared with.
+  - `exclude_columns` accepts one column name, and `select_by_missing_values()` works without rows.
+- **`plot_feature_by_class()` histograms used different bins for each class**, so bar heights couldn't be compared. An unknown `plot_type` drew an empty plot and now raises `InvalidMethodError`. `plot_feature_vs_target()` skips unknown columns with a warning.
 - **`suggest_feature_engineering()` suggested binning for noise.** For classification it did so for about 94% of unrelated features, because it only required that the class averages were similar. It now also requires that the classes are spread differently across the feature's range (chi-square test, 1% false discovery rate), and suggests up to three features, strongest first.
 - **`encode_categorical_label()` sorted numbers as text**, so 10 came before 2. Codes for numeric columns now follow numeric order. Encoders that are already saved keep their old codes.
 - **`detect_outliers_iqr()` flagged every unusual value in columns that are mostly one value.** When both quartiles are equal, the column is now skipped with a warning, as in `handle_outliers()`. This also affects `has_outliers` in `analyze_target_distribution()`.

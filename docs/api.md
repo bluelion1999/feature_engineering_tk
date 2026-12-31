@@ -30,7 +30,7 @@ Create it with `DataAnalyzer(df)`.
 
 ## TargetAnalyzer
 
-Target-aware analysis class for classification and regression tasks.
+Target-aware analysis for classification and regression tasks.
 
 Create it with `TargetAnalyzer(df, target_column, task='auto')`.
 
@@ -49,6 +49,9 @@ Create it with `TargetAnalyzer(df, target_column, task='auto')`.
 - **`analyze_data_quality()`**: Analyze data quality issues including missing values, outliers, and potential leakage.
 - **`calculate_vif(feature_columns=None)`**: Calculate Variance Inflation Factor for multicollinearity detection.
 - **`generate_recommendations(quality=None, mi_df=None, vif_df=None)`**: Generate actionable recommendations based on analysis.
+- **`suggest_feature_engineering(grouped=False)`**: Analyze features and generate intelligent feature engineering suggestions.
+- **`suggest_pipeline(check=False, folds=5)`**: Turn the suggestions into a FeaturePipeline that you can edit and fit.
+- **`recommend_models(detailed=False)`**: Recommend ML algorithms based on data characteristics and task type.
 - **`plot_class_distribution(figsize=(10, 6), show=True)`**: Plot class distribution for classification tasks.
 - **`plot_target_distribution(figsize=(12, 5), show=True)`**: Plot target distribution for regression tasks. Infinite values are left out, with a warning.
 - **`plot_feature_by_class(feature, plot_type='box', figsize=(10, 6), show=True)`**: Plot feature distribution by class (classification only).
@@ -56,9 +59,6 @@ Create it with `TargetAnalyzer(df, target_column, task='auto')`.
 - **`plot_residuals(predictions, figsize=(12, 5), show=True)`**: Plot residual analysis (regression only). Infinite values are left out, with a warning.
 - **`generate_full_report(check_assumptions=True, report_effect_sizes=True, correct_multiple_tests=True, alpha=0.05)`**: Generate complete analysis report with all metrics in structured format.
 - **`export_report(filepath, format='html', plots=True, **report_kwargs)`**: Export comprehensive analysis report to file.
-- **`suggest_feature_engineering(grouped=False)`**: Analyze features and generate intelligent feature engineering suggestions.
-- **`suggest_pipeline(check=False, folds=5)`**: Turn the suggestions into a FeaturePipeline that you can edit and fit.
-- **`recommend_models(detailed=False)`**: Recommend ML algorithms based on data characteristics and task type.
 
 ## DataPreprocessor
 

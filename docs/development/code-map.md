@@ -10,15 +10,16 @@ A module only imports from layers below its own.
 
 | Layer | Modules |
 |---|---|
-| 12 | `target_analyzer/__init__` |
+| 13 | `target_analyzer/__init__` |
+| 12 | `target_analyzer/analyzer` |
 | 11 | `target_analyzer/suggestions` |
 | 10 | `target_analyzer/suggested_pipeline` |
-| 9 | `pipeline` |
-| 8 | `_pipeline_steps` |
-| 7 | `preprocessing`, `target_analyzer/core`, `target_analyzer/quality` |
+| 9 | `pipeline`, `target_analyzer/reporting` |
+| 8 | `_pipeline_steps`, `target_analyzer/statistical`, `target_analyzer/visualization` |
+| 7 | `preprocessing`, `target_analyzer/distribution`, `target_analyzer/quality` |
 | 6 | `data_analysis` |
-| 5 | `comparison`, `feature_engineering`, `feature_selection`, `target_analyzer/reporting`, `target_analyzer/statistical` |
-| 4 | `base`, `results`, `statistical_utils`, `target_analyzer/visualization`, `time_features`, `transformers` |
+| 5 | `comparison`, `feature_engineering`, `feature_selection` |
+| 4 | `base`, `results`, `statistical_utils`, `time_features`, `transformers` |
 | 3 | `_operations`, `utils` |
 | 2 | `_columns`, `target_analyzer/report` |
 | 1 | `_encoders`, `constants`, `exceptions` |
@@ -64,7 +65,7 @@ Look here before writing a helper.
 
 | Function | Defined in | Used by |
 |---|---|---|
-| `is_numeric()` | `_columns` | `_pipeline_steps`, `comparison`, `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/core`, `target_analyzer/reporting`, `target_analyzer/statistical`, `target_analyzer/visualization`, `time_features`, `transformers`, `utils` |
+| `is_numeric()` | `_columns` | `_pipeline_steps`, `comparison`, `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/analyzer`, `target_analyzer/reporting`, `target_analyzer/statistical`, `target_analyzer/visualization`, `time_features`, `transformers`, `utils` |
 | `is_integer()` | `_columns` | `data_analysis`, `feature_engineering`, `preprocessing`, `transformers` |
 | `is_float()` | `_columns` | `preprocessing`, `transformers` |
 | `is_complex()` | `_columns` | `data_analysis`, `target_analyzer/statistical` |
@@ -103,6 +104,6 @@ Look here before writing a helper.
 | `missing_indicator()` | `_operations` | `preprocessing`, `transformers` |
 | `aggregation_name()` | `_operations` | `feature_engineering`, `transformers` |
 | `assign_folds()` | `_operations` | `feature_selection`, `target_analyzer/suggested_pipeline`, `transformers` |
-| `_shapiro()` | `statistical_utils` | `target_analyzer/core`, `target_analyzer/statistical` |
+| `_shapiro()` | `statistical_utils` | `target_analyzer/distribution`, `target_analyzer/statistical` |
 | `apply_multiple_testing_correction()` | `statistical_utils` | `comparison`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
 | `detectable_effect()` | `statistical_utils` | `results`, `target_analyzer/statistical` |

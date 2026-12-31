@@ -19,7 +19,7 @@ The [code map](code-map.md) shows how the modules depend on each other and which
 | `pipeline.py` | `FeaturePipeline`: running the steps in order |
 | `_operations.py` | Calculations that both the classes and the pipeline steps use, such as outlier limits |
 | `_encoders.py` | The scikit-learn encoders that `FeatureEngineer` stores |
-| `_pipeline_steps.py` | The steps that aren't transformers yet, and `STEPS`, the list of all of them |
+| `_pipeline_steps.py` | `STEPS`, the list of all steps, and those that use the other classes, which `transformers.py` can't import |
 
 `target_analyzer/` contains `core.py` (setup, task detection, distributions), `statistical.py` (tests, correlations, mutual information), `quality.py` (data quality, VIF, recommendations), `suggestions.py` (features and models), `visualization.py` and `reporting.py`.
 
@@ -27,8 +27,8 @@ The [code map](code-map.md) shows how the modules depend on each other and which
 
 - **Everything is written once.** If two modules need a calculation, put it in `_operations.py` if it transforms data, in `statistical_utils.py` if it is a statistic, and in `utils.py` otherwise. `tests/test_structure.py` fails for copied code.
 - A number that is a decision goes in `constants.py`. Class attributes such as `TargetAnalyzer.MAX_NUMERIC_CLASSES` take their value from there, so that users can change them.
-- An operation that learns from data is a subclass of `Operation` in `transformers.py`. The pipeline runs it, and `FeatureEngineer` or `DataPreprocessor` calls it instead of having its own version. `Impute`, `Scale`, `Log` and `Sqrt` are there. The others move one at a time. `ColumnFunction` is the base class for functions that add one column per column.
-- As scikit-learn requires, `__init__` only stores options, and `_check_options()` checks them in `fit()`. A new step needs a class, an entry in `STEPS`, a row in the [guide](../guides/pipelines.md) and a line in `ALL_STEPS` in the tests, which checks it against the whole contract. A step that learns from the target overrides `fit_apply()` instead of `fit()` and needs its own tests, as in `tests/test_target_encoding.py`.
+- Every pipeline step is a subclass of `Operation`, a scikit-learn transformer. `FeatureEngineer` and `DataPreprocessor` use the same class or the same calculation from `_operations.py`. `ColumnFunction` is the base class for functions that add one column per column.
+- As scikit-learn requires, `__init__` only stores options, and `_check_options()` and `_check_columns()` check them in `fit()`. `_fit_columns()` learns, in attributes whose names end with an underscore, and `_changes()` only reads them. A new step needs a class, an entry in `STEPS`, a row in the [guide](../guides/pipelines.md) and a line in `ALL_STEPS` in `tests/test_pipeline.py`. That and `tests/test_all_transformers.py` check it against the whole contract. A step that learns from the target overrides `_fit_changes()` instead of `_fit_columns()` and needs its own tests, as in `tests/test_target_encoding.py`.
 - The other five main classes inherit from `FeatureEngineeringBase`. Don't write another `__init__` check, `get_dataframe()` or `_finish()`.
 - Only `_columns.py` inspects types, so that every class treats a column the same way. `tests/test_structure.py` checks this. Choosing and validating columns by name goes through `utils.py`.
 - Outlier detection and VIF live in `DataAnalyzer`. `DataPreprocessor` and `TargetAnalyzer` delegate to it.

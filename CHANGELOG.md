@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Column groups:** `'numeric'`, `'text'`, `'datetime'` or `'all'` instead of a list of columns.
 - **`clean_text` step:** the operations of `clean_string_columns()`, for new data too.
 - **Cyclical dates:** `create_datetime_features(cyclical=True)` and the `datetime` step give a sine and a cosine, so that December is next to January.
-- **`transformers.Impute`, `Scale`, `Log` and `Sqrt`:** these operations as scikit-learn transformers, for use in any scikit-learn pipeline. `FeatureEngineer` and `FeaturePipeline` use the same class.
+- **`feature_engineering_tk.transformers`:** the operations that learn from data as scikit-learn transformers, for use in any scikit-learn pipeline: `Impute`, `IndicateMissing`, `CapOutliers`, `Scale`, `Log`, `Sqrt`, `Bin`, `OneHot`, `Ordinal`, `GroupRare`, `TargetEncode`, `Aggregate` and `Drop`. What they learned can be read, such as `limits_` and `categories_`.
 - **More data quality checks:** `validate_data_quality()` also reports placeholders such as -999 or `N/A`, numbers stored as text, and categories that differ only in case or spaces.
 - A [roadmap](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/roadmap.md) for 3.3 to 4.0.
 

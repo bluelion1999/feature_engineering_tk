@@ -5,6 +5,7 @@ Each is a scikit-learn transformer, so it works alone, in scikit-learn's Pipelin
 and in FeaturePipeline. FeatureEngineer uses the same classes.
 """
 
+import copy
 import logging
 from collections import Counter
 from numbers import Number
@@ -27,9 +28,21 @@ from ._columns import (
     to_dense,
     with_fractions,
 )
-from ._operations import SCALERS, log_offset
+from ._operations import SCALERS, aggregation_name, iqr_limits, log_offset, missing_indicator, zscore_limits
+from .constants import (
+    AGGREGATIONS,
+    BINNING_STRATEGIES,
+    IQR_MULTIPLIER,
+    MAX_NUMERIC_CLASSES,
+    MISSING_INDICATOR_SUFFIX,
+    OUTLIER_METHODS,
+    RANDOM_STATE,
+    TASK_OPTIONS,
+    ZSCORE_THRESHOLD,
+)
 from .exceptions import (
     ColumnNotFoundError,
+    ConstantColumnError,
     DataTypeError,
     EmptyDataFrameError,
     InvalidMethodError,
@@ -119,6 +132,81 @@ def known_floats(X: pd.DataFrame, column: str) -> pd.Series:
     values = require_floats(X[column])
     reject_infinite(values, column)
     return values
+
+
+def category_positions(values: pd.Series, categories: List[Any]) -> np.ndarray:
+    """
+    Return each value's position in categories: -1 if unknown, -2 if missing.
+
+    Values are compared with ==, not as text, so that 1 and 1.0 match. Integers
+    become floats in pandas as soon as one value is missing.
+    """
+    lookup = {category: i for i, category in enumerate(categories)}
+    missing = values.isna().to_numpy()
+    return np.array([-2 if is_missing else lookup.get(value, -1)
+                     for value, is_missing in zip(values.astype(object), missing)], dtype=int)
+
+
+def warn_unknown(values: pd.Series, positions: np.ndarray, result: str) -> None:
+    """Warn about values that weren't in the training data, and say what happens to them."""
+    unknown = positions == -1
+    if unknown.any():
+        examples = list(pd.unique(values[unknown].astype(object)))[:5]
+        logger.warning(f"Column '{values.name}' has {int(unknown.sum())} row(s) with values "
+                       f"not seen in training, such as {examples}. {result}")
+
+
+def distinct_values(values: pd.Series) -> List[Any]:
+    """Return the distinct values in the order pd.get_dummies() uses."""
+    require_single_values(values, values.name)
+    return list(pd.Categorical(values).categories)
+
+
+def check_whole_number(name: str, value: Any, lowest: int) -> None:
+    """Raise ValidationError unless a value is a whole number that isn't too low."""
+    if not isinstance(value, (int, np.integer)) or isinstance(value, bool) or value < lowest:
+        raise ValidationError(f"{name} must be a whole number from {lowest} up, got {value!r}")
+
+
+def check_positive(name: str, value: Any) -> None:
+    """Raise ValidationError unless a value is a positive number."""
+    if not isinstance(value, Number) or not value > 0:
+        raise ValidationError(f"{name} must be a positive number, got {value!r}")
+
+
+def check_list(name: str, value: Any) -> None:
+    """Raise ValidationError unless a value is a list."""
+    if not isinstance(value, list):
+        raise ValidationError(f"{name} must be a list, got {type(value).__name__}")
+
+
+def check_keys(option: str, mapping: Optional[Dict[str, Any]], columns: List[str]) -> Dict[str, Any]:
+    """Return a dictionary by column, or raise ValidationError if it names other columns."""
+    if mapping is None:
+        return {}
+    if not isinstance(mapping, dict):
+        raise ValidationError(f"{option} must be a dictionary of column names, got {type(mapping).__name__}")
+    unknown = [key for key in mapping if key not in columns]
+    if unknown:
+        raise ValidationError(f"{option} names columns that this step doesn't use: {unknown}")
+    return mapping
+
+
+def checked_target(X: pd.DataFrame, y: Any, step: str) -> pd.Series:
+    """Return the target as a Series in the order of the rows of X, or raise if that isn't certain."""
+    if y is None:
+        raise ValidationError(f"'{step}' needs the target. Pass it as y: fit_transform(X, y)")
+    if np.ndim(y) != 1:
+        raise ValidationError(f"The target must be one column, got {np.ndim(y)} dimensions")
+    if len(y) != len(X):
+        raise ValidationError(f"The target has {len(y)} rows, but X has {len(X)}")
+    if isinstance(y, pd.Series) and X.index.is_unique and not y.index.equals(X.index) \
+            and y.index.is_unique and y.index.isin(X.index).all():
+        raise ValidationError("The target has the same index as X in a different order. Use y.loc[X.index]")
+    target = pd.Series(y).reset_index(drop=True)
+    if target.isna().any():
+        raise ValidationError(f"The target is missing in {int(target.isna().sum())} row(s). Remove them first")
+    return target
 
 
 class DataFrameTransformer(TransformerMixin, BaseEstimator):
@@ -227,7 +315,8 @@ class Operation(DataFrameTransformer):
     Base class: one operation on some of the columns.
 
     As scikit-learn requires, __init__ only stores the options and fit() checks
-    them. Subclasses implement _fit_columns() and _changes().
+    them. Subclasses implement _fit_columns() and _changes(). What they learn has a
+    name that ends with an underscore.
     """
 
     def __init__(self, columns: Union[str, List[str]]):
@@ -236,8 +325,20 @@ class Operation(DataFrameTransformer):
     def _check_options(self) -> None:
         """Raise an error if an option is invalid. FeaturePipeline calls this for every step before any runs."""
 
+    def _check_columns(self, columns: List[str]) -> None:
+        """Raise an error if an option doesn't suit the columns. Called like _check_options(), once they are known."""
+
     def _fit_columns(self, X: pd.DataFrame, columns: List[str]) -> None:
         """Learn from training data."""
+
+    def _fit_changes(self, X: pd.DataFrame, columns: List[str], y: Any) -> Changes:
+        """
+        Learn from training data and return the changes to make to it.
+
+        Only operations that learn from the target override this.
+        """
+        self._fit_columns(X, columns)
+        return self._changes(X)
 
     def _changes(self, X: pd.DataFrame) -> Changes:
         """Return the changes to make to the columns in self.columns_, using only what _fit_columns() learned."""
@@ -245,11 +346,13 @@ class Operation(DataFrameTransformer):
 
     def _learn(self, X: pd.DataFrame, y: Any) -> pd.DataFrame:
         self._check_options()
-        columns = self._find_columns(X)
-        if columns:
-            self._fit_columns(X, columns)
-        self.columns_ = columns
-        return self._run(X)
+        fitted = copy.copy(self)  # an error halfway must not change what an earlier fit learned
+        fitted.columns_ = self._find_columns(X)
+        if fitted.columns_:
+            fitted._check_columns(fitted.columns_)
+            X = apply_changes(fitted._fit_changes(X, fitted.columns_, y), X)
+        vars(self).update(vars(fitted))
+        return X
 
     def _run(self, X: pd.DataFrame) -> pd.DataFrame:
         return apply_changes(self._changes(X), X) if self.columns_ else X
@@ -498,3 +601,478 @@ class Sqrt(ColumnFunction):
 
     def _calculate(self, values, column):
         return np.sqrt(self._drop_invalid(values, values < 0, column))
+
+
+class IndicateMissing(Operation):
+    """
+    Add a column that is 1 where a value is missing, and 0 elsewhere.
+
+    Args:
+        columns: The columns to check, or a group such as 'numeric'
+        suffix: What the name of each new column ends with
+    """
+
+    def __init__(self, columns: Union[str, List[str]], suffix: str = MISSING_INDICATOR_SUFFIX):
+        super().__init__(columns)
+        self.suffix = suffix
+
+    def _changes(self, X):
+        return Changes(new={f"{column}{self.suffix}": missing_indicator(X[column]) for column in self.columns_})
+
+
+class CapOutliers(Operation):
+    """
+    Limit values to a range learned from the training data.
+
+    Args:
+        columns: The columns to limit, or 'numeric' for all numeric columns
+        method: 'iqr' (from the quartiles) or 'zscore' (from the mean)
+        multiplier: How many interquartile ranges from the quartiles, for 'iqr'
+        threshold: How many standard deviations from the mean, for 'zscore'
+
+    Attributes:
+        limits_: The lowest and highest value of each column
+    """
+
+    def __init__(self, columns: Union[str, List[str]], method: str = 'iqr', multiplier: float = IQR_MULTIPLIER,
+                 threshold: float = ZSCORE_THRESHOLD):
+        super().__init__(columns)
+        self.method = method
+        self.multiplier = multiplier
+        self.threshold = threshold
+
+    def _check_options(self):
+        check_choice(self.method, OUTLIER_METHODS)
+        check_positive('multiplier', self.multiplier)
+        check_positive('threshold', self.threshold)
+
+    def _fit_columns(self, X, columns):
+        self.limits_ = {}
+        for column in columns:
+            if self.method == 'iqr':
+                require_values(X, column)
+                values = require_floats(X[column])  # quartiles can cope with a few infinite values
+                low, high, spread = iqr_limits(values, self.multiplier)
+                if not np.isfinite(spread):
+                    reject_infinite(values, column)
+            else:
+                low, high, spread = zscore_limits(known_floats(X, column), self.threshold)
+            if spread > 0:
+                self.limits_[column] = (low, high)
+            else:
+                logger.warning(f"Column '{column}' has no spread by the {self.method} method, so it is not capped")
+                self.limits_[column] = (-np.inf, np.inf)
+
+    def _changes(self, X):
+        return Changes(replaced={column: require_floats(X[column]).clip(*limits) for column, limits in self.limits_.items()})
+
+
+class OneHot(Operation):
+    """
+    Replace each column with one column of 0 and 1 per category.
+
+    A category that wasn't in the training data gets 0 in every column.
+
+    Args:
+        columns: The columns to encode, or 'text' for all text columns
+        drop_first: Leave out each column's first category
+        dummy_na: Add a column for missing values
+        prefix: What the new names start with, by column. The default is the column's name
+
+    Attributes:
+        categories_: The categories of each column
+    """
+
+    def __init__(self, columns: Union[str, List[str]], drop_first: bool = False, dummy_na: bool = False,
+                 prefix: Optional[Dict[str, str]] = None):
+        super().__init__(columns)
+        self.drop_first = drop_first
+        self.dummy_na = dummy_na
+        self.prefix = prefix
+
+    def _check_columns(self, columns):
+        check_keys('prefix', self.prefix, columns)
+
+    def _fit_columns(self, X, columns):
+        self.categories_ = {}
+        for column in columns:
+            require_values(X, column)
+            self.categories_[column] = distinct_values(X[column])
+
+    def _changes(self, X):
+        new = {}
+        for column, categories in self.categories_.items():
+            positions = category_positions(X[column], categories)
+            warn_unknown(X[column], positions, "Their one-hot columns are all 0.")
+            prefix = (self.prefix or {}).get(column, column)
+            wanted = [(f"{prefix}_{category}", i) for i, category in enumerate(categories)]
+            if self.dummy_na:
+                wanted.append((f"{prefix}_nan", -2))
+            for name, position in wanted[1:] if self.drop_first else wanted:
+                if name in new:
+                    raise ValidationError(f"Step would create column '{name}' twice")
+                new[name] = (positions == position).astype(int)
+        return Changes(new=new, removed=self.columns_)
+
+
+class Ordinal(Operation):
+    """
+    Replace categories with 0, 1, 2 and so on. Unknown ones become -1, and missing values stay missing.
+
+    Args:
+        columns: The columns to encode, or 'text' for all text columns
+        categories: The order of the categories, by column. The default is sorted
+
+    Attributes:
+        categories_: The categories of each column, in order
+    """
+
+    def __init__(self, columns: Union[str, List[str]], categories: Optional[Dict[str, List[Any]]] = None):
+        super().__init__(columns)
+        self.categories = categories
+
+    def _check_columns(self, columns):
+        for column, values in check_keys('categories', self.categories, columns).items():
+            check_list(f"categories for '{column}'", values)
+            if len(set(values)) != len(values):
+                raise ValidationError(f"categories for '{column}' lists a value more than once: {values}")
+
+    def _fit_columns(self, X, columns):
+        self.categories_, given = {}, self.categories or {}
+        for column in columns:
+            if column in given:
+                self.categories_[column] = list(given[column])
+            else:
+                require_values(X, column)
+                self.categories_[column] = distinct_values(X[column])
+
+    def _changes(self, X):
+        replaced = {}
+        for column, categories in self.categories_.items():
+            positions = category_positions(X[column], categories)
+            warn_unknown(X[column], positions, "They are encoded as -1.")
+            replaced[column] = np.where(positions == -2, np.nan, positions.astype(float))
+        return Changes(replaced=replaced)
+
+
+class GroupRare(Operation):
+    """
+    Combine categories that are rare in the training data, and new ones, into one.
+
+    Args:
+        columns: The columns to change, or 'text' for all text columns
+        min_share: The share of rows that a category needs to be kept
+        other: The name of the combined category
+
+    Attributes:
+        kept_: The categories that are kept, by column
+    """
+
+    def __init__(self, columns: Union[str, List[str]], min_share: float = 0.01, other: str = 'other'):
+        super().__init__(columns)
+        self.min_share = min_share
+        self.other = other
+
+    def _check_options(self):
+        check_positive('min_share', self.min_share)
+        if self.min_share > 1:
+            raise ValidationError(f"min_share is a share of the rows, so it can't be above 1, got {self.min_share}")
+        if not isinstance(self.other, str):
+            raise ValidationError(f"other must be text, got {self.other!r}")
+
+    def _fit_columns(self, X, columns):
+        self.kept_ = {}
+        for column in columns:
+            require_values(X, column)
+            counts = X[column].astype(object).value_counts()
+            self.kept_[column] = list(counts.index[counts / counts.sum() >= self.min_share])
+            if not self.kept_[column]:
+                logger.warning(f"Every category in column '{column}' is rarer than {self.min_share:.1%}, so all of "
+                               f"them become '{self.other}'")
+
+    def _changes(self, X):
+        replaced = {}
+        for column, kept in self.kept_.items():
+            values = X[column].astype(object)
+            replaced[column] = values.mask(category_positions(values, kept) == -1, self.other)
+        return Changes(replaced=replaced)
+
+
+class TargetEncode(Operation):
+    """
+    Replace each category with the average target of its training rows.
+
+    A row's own target must not be part of its value, or a model would learn to
+    trust the leak. Training rows are therefore split into folds, and each is
+    encoded from the other folds. New rows use all of the training data.
+
+    Averages are pulled towards the overall average, as if every category had
+    `smoothing` more rows with exactly that value.
+
+    Args:
+        columns: The columns to encode, or 'text' for all text columns
+        smoothing: How strongly to pull averages towards the overall average
+        folds: How many parts to split the training rows into
+        task: 'classification', 'regression', or 'auto' to decide from the target
+        random_state: Seed for splitting the rows
+
+    Attributes:
+        overall_: The overall average, one per new column
+        categories_: The categories of each column
+        averages_: The averages of each column's categories. The last row is for missing values
+    """
+
+    def __init__(self, columns: Union[str, List[str]], smoothing: float = 10.0, folds: int = 5, task: str = 'auto',
+                 random_state: Optional[int] = RANDOM_STATE):
+        super().__init__(columns)
+        self.smoothing = smoothing
+        self.folds = folds
+        self.task = task
+        self.random_state = random_state
+
+    def _check_options(self):
+        if not isinstance(self.smoothing, Number) or not 0 <= self.smoothing < np.inf:
+            raise ValidationError(f"smoothing must be a number from 0 up, got {self.smoothing!r}")
+        check_whole_number('folds', self.folds, 2)
+        check_choice(self.task, TASK_OPTIONS)
+
+    def _fit_changes(self, X, columns, y):
+        targets = self._targets(X, y)  # one column of numbers per output
+        self.overall_ = targets.mean(axis=0)
+        self.categories_, self.averages_ = {}, {}
+        folds = self._assign_folds(targets)
+
+        encoded = {}
+        for column in columns:
+            self.categories_[column] = distinct_values(X[column])
+            groups = self._groups(X[column], self.categories_[column])
+            n_groups = len(self.categories_[column]) + 1
+            self.averages_[column] = self._average(groups, targets, n_groups)
+            encoded[column] = np.empty(targets.shape)
+            for fold in range(self.folds):
+                held_out = folds == fold
+                averages = self._average(groups[~held_out], targets[~held_out], n_groups)
+                encoded[column][held_out] = averages[groups[held_out]]
+        return self._encoded(encoded)
+
+    def _changes(self, X):
+        encoded = {}
+        for column, categories in self.categories_.items():
+            positions = category_positions(X[column], categories)
+            warn_unknown(X[column], positions, "They are encoded as the overall average.")
+            encoded[column] = self.averages_[column][self._groups(X[column], categories)]
+            encoded[column][positions == -1] = self.overall_
+        return self._encoded(encoded)
+
+    @staticmethod
+    def _groups(values: pd.Series, categories: List[Any]) -> np.ndarray:
+        """Return each row's category number. Missing values are the last category."""
+        positions = category_positions(values, categories)
+        return np.where(positions == -2, len(categories), positions)
+
+    def _average(self, groups: np.ndarray, targets: np.ndarray, n_groups: int) -> np.ndarray:
+        counts = np.bincount(groups, minlength=n_groups)[:, None] + self.smoothing
+        sums = np.column_stack([np.bincount(groups, weights=target, minlength=n_groups) for target in targets.T])
+        # The overall average is the same for every fold. One per fold would tell
+        # a model which fold a row is in, and so something about its target.
+        with np.errstate(invalid='ignore'):
+            averages = (sums + self.smoothing * self.overall_) / counts
+        return np.where(counts > 0, averages, self.overall_)
+
+    def _assign_folds(self, targets: np.ndarray) -> np.ndarray:
+        """Split rows into folds at random, with the classes spread evenly."""
+        order = np.random.RandomState(self.random_state).permutation(len(targets))
+        if self.classes_ is not None:
+            order = order[np.lexsort(targets[order].T)]  # keeps the random order within a class
+        folds = np.empty(len(targets), dtype=int)
+        folds[order] = np.arange(len(targets)) % self.folds
+        return folds
+
+    def _encoded(self, encoded: Dict[str, np.ndarray]) -> Changes:
+        new = {}
+        for column, values in encoded.items():
+            names = [f"{column}_target"]
+            if values.shape[1] > 1:
+                names = [f"{column}_target_{name}" for name in self.classes_]
+            for i, name in enumerate(names):
+                if name in new:
+                    raise ValidationError(f"Step would create column '{name}' twice")
+                new[name] = values[:, i]
+        return Changes(new=new, removed=list(encoded))
+
+    def _targets(self, X: pd.DataFrame, y: Any) -> np.ndarray:
+        """Return the target as numbers: itself, 0 and 1 for two classes, or a column per class."""
+        target = checked_target(X, y, 'target_encode')
+
+        numeric = is_numeric(target, booleans=False)
+        if self.task == 'regression' and not numeric:
+            raise ValidationError(f"task='regression' needs a target of numbers, got {target.dtype}")
+        self.classes_ = None
+        distinct = target.nunique()
+        if numeric and (self.task == 'regression' or (self.task == 'auto' and distinct != 2)):
+            numbers = target.to_numpy(dtype=float)
+            if not np.isfinite(numbers).all():
+                raise ValidationError("The target contains infinite values")
+            if self.task == 'auto' and 2 < distinct <= MAX_NUMERIC_CLASSES and (numbers % 1 == 0).all():
+                logger.warning(f"The target has {distinct} distinct whole numbers, and 'target_encode' averages them. "
+                               "If they are class codes, pass task='classification'. If not, pass task='regression'.")
+            return numbers[:, None]
+
+        if distinct < 2:
+            raise ValidationError("The target needs at least two classes")
+        self.classes_ = distinct_values(target.astype(object))
+        positions = category_positions(target, self.classes_)
+        if distinct == 2:
+            return positions[:, None].astype(float)
+        return np.eye(distinct)[positions]
+
+
+class Bin(Operation):
+    """
+    Add the number of the interval that each value is in, as '{column}_binned'.
+
+    Args:
+        columns: The columns to bin, or 'numeric' for all numeric columns
+        bins: The number of bins, or a list of edges
+        strategy: 'quantile' (equally many rows) or 'uniform' (equally wide)
+        labels: Names to use instead of numbers
+
+    Attributes:
+        edges_: The edges of each column's bins
+    """
+
+    def __init__(self, columns: Union[str, List[str]], bins: Union[int, List[float]] = 5, strategy: str = 'quantile',
+                 labels: Optional[List[str]] = None):
+        super().__init__(columns)
+        self.bins = bins
+        self.strategy = strategy
+        self.labels = labels
+
+    def _check_options(self):
+        check_choice(self.strategy, BINNING_STRATEGIES, InvalidStrategyError)
+        bins, labels = self.bins, self.labels
+        if self._counted():
+            check_positive('bins', bins)
+        elif not pd.api.types.is_list_like(bins) or not all(isinstance(edge, Number) for edge in bins):
+            raise ValidationError(f"bins must be a whole number or a list of numbers, got {bins!r}")
+        elif len(bins) < 2 or not (np.diff(np.asarray(bins, dtype=float)) > 0).all():
+            raise ValidationError(f"bins must be at least two increasing edges, got {bins}")
+        if labels is not None and len(set(labels)) != len(labels):
+            raise ValidationError("labels must be unique")
+
+    def _counted(self) -> bool:
+        """Check whether bins is a number of bins, not a list of edges."""
+        return isinstance(self.bins, (int, np.integer)) and not isinstance(self.bins, bool)
+
+    def _fit_columns(self, X, columns):
+        self.edges_ = {}
+        for column in columns:
+            values = known_floats(X, column)
+            if not self._counted():
+                edges = np.asarray(self.bins, dtype=float)
+            elif self.strategy == 'quantile':
+                if values.nunique() == 1:
+                    raise ConstantColumnError(column, 'quantile binning')
+                edges = pd.qcut(values, self.bins, retbins=True, duplicates='drop')[1]
+            else:
+                edges = pd.cut(values, self.bins, retbins=True)[1]
+            if self.labels is not None and len(self.labels) != len(edges) - 1:
+                raise ValidationError(f"Column '{column}' has {len(edges) - 1} bins but {len(self.labels)} labels. "
+                                      "Repeated values can reduce the number of quantile bins.")
+            self.edges_[column] = edges
+
+    def _changes(self, X):
+        new = {}
+        for column, edges in self.edges_.items():
+            values = require_floats(X[column])
+            if self._counted():
+                # The outer bins are open, so new extremes still belong to them
+                codes = np.searchsorted(edges[1:-1], values, side='left').astype(float)
+                outside = values.isna()
+            else:
+                codes = np.searchsorted(edges, values, side='left') - 1.0
+                outside = ~((values > edges[0]) & (values <= edges[-1]))
+            codes[outside.to_numpy()] = np.nan
+            if self.labels is not None:
+                codes = pd.Categorical.from_codes(
+                    np.where(np.isnan(codes), -1, codes).astype(int), categories=self.labels, ordered=True)
+            new[f"{column}_binned"] = codes
+        return Changes(new=new)
+
+
+class Aggregate(Operation):
+    """
+    Add statistics of each row's group, learned from the training data.
+
+    Args:
+        columns: The columns to summarize, or 'numeric' for all numeric columns
+        group_by: The column or columns that define the groups
+        agg_funcs: The statistics to add, such as 'mean'. The default is the mean and standard deviation
+
+    Attributes:
+        groups_: The groups, as one tuple of values each
+        statistics_: The values of each new column, in the order of groups_
+    """
+
+    def __init__(self, columns: Union[str, List[str]], group_by: Union[str, List[str], None] = None,
+                 agg_funcs: Optional[List[str]] = None):
+        super().__init__(columns)
+        self.group_by = group_by
+        self.agg_funcs = agg_funcs
+
+    def _check_options(self):
+        if self.group_by is None or hasattr(self.group_by, '__len__') and len(self.group_by) == 0:
+            raise ValidationError("'aggregate' needs group_by, the column or columns to group rows by")
+        functions = self._functions()
+        if not isinstance(functions, list) or not functions:
+            raise ValidationError("agg_funcs must be a list with at least one function name")
+        for func in functions:
+            check_choice(func, AGGREGATIONS)
+
+    def _functions(self) -> List[str]:
+        return ['mean', 'std'] if self.agg_funcs is None else self.agg_funcs
+
+    def _group_columns(self) -> List[str]:
+        return list(self.group_by) if pd.api.types.is_list_like(self.group_by) else [self.group_by]
+
+    def _keys(self, X: pd.DataFrame) -> pd.Series:
+        """Return one tuple per row, or None where part of the group is missing."""
+        group_by = self._group_columns()
+        keys = list(zip(*[X[column].astype(object) for column in group_by]))
+        missing = X[group_by].isna().any(axis=1)
+        return pd.Series([None if m else key for key, m in zip(keys, missing)],
+                         index=X.index, dtype=object, name=', '.join(map(str, group_by)))
+
+    def _fit_columns(self, X, columns):
+        group_by = self._group_columns()
+        require_columns(X, group_by)
+        keys = self._keys(X)
+        self.groups_ = list(dict.fromkeys(keys.dropna()))
+        if not self.groups_:
+            raise ValidationError(f"No row has a value in every group_by column: {group_by}")
+        positions = category_positions(keys, self.groups_)
+        self.statistics_ = {}
+        for column in columns:
+            grouped = known_floats(X, column)[positions >= 0].groupby(positions[positions >= 0])
+            for func in self._functions():
+                name = aggregation_name(column, group_by, func)
+                self.statistics_[name] = grouped.agg(func).reindex(range(len(self.groups_))).to_numpy(dtype=float)
+
+    def _changes(self, X):
+        keys = self._keys(X)
+        positions = category_positions(keys, self.groups_)
+        warn_unknown(keys, positions, "Their group statistics are missing.")
+        return Changes(new={name: np.where(positions >= 0, values[positions], np.nan)
+                            for name, values in self.statistics_.items()})
+
+
+class Drop(Operation):
+    """
+    Remove columns.
+
+    Args:
+        columns: The columns to remove, or a group such as 'text'
+    """
+
+    def _changes(self, X):
+        return Changes(removed=self.columns_)

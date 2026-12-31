@@ -69,7 +69,7 @@ Look here before writing a helper.
 | `require_floats()` | `_columns` | `_pipeline_steps`, `feature_engineering`, `transformers` |
 | `with_fractions()` | `_columns` | `preprocessing`, `transformers` |
 | `require_finite()` | `utils` | `feature_engineering`, `feature_selection`, `transformers` |
-| `require_single_values()` | `utils` | `_pipeline_steps`, `feature_engineering`, `transformers` |
+| `require_single_values()` | `utils` | `feature_engineering`, `transformers` |
 | `require_list()` | `utils` | `feature_engineering`, `preprocessing`, `transformers` |
 | `effect_size_name()` | `utils` | `statistical_utils`, `target_analyzer/statistical` |
 | `validate_columns()` | `utils` | `data_analysis`, `feature_engineering`, `preprocessing`, `target_analyzer/statistical`, `target_analyzer/visualization` |
@@ -79,9 +79,9 @@ Look here before writing a helper.
 | `get_feature_columns()` | `utils` | `feature_selection`, `target_analyzer/quality`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
 | `encode_categories()` | `utils` | `feature_selection`, `target_analyzer/statistical` |
 | `to_json_types()` | `utils` | `preprocessing`, `target_analyzer/reporting` |
-| `iqr_limits()` | `_operations` | `_pipeline_steps`, `data_analysis`, `preprocessing` |
-| `zscore_limits()` | `_operations` | `_pipeline_steps`, `preprocessing` |
-| `missing_indicator()` | `_operations` | `_pipeline_steps`, `preprocessing` |
-| `aggregation_name()` | `_operations` | `_pipeline_steps`, `feature_engineering` |
+| `iqr_limits()` | `_operations` | `data_analysis`, `preprocessing`, `transformers` |
+| `zscore_limits()` | `_operations` | `preprocessing`, `transformers` |
+| `missing_indicator()` | `_operations` | `preprocessing`, `transformers` |
+| `aggregation_name()` | `_operations` | `feature_engineering`, `transformers` |
 | `_shapiro()` | `statistical_utils` | `target_analyzer/core`, `target_analyzer/statistical` |
 | `apply_multiple_testing_correction()` | `statistical_utils` | `target_analyzer/statistical`, `target_analyzer/suggestions` |

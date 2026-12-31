@@ -6,6 +6,8 @@ feature engineering toolkit classes.
 """
 
 import logging
+from typing import Any
+
 import pandas as pd
 
 from .utils import validate_and_copy_dataframe
@@ -37,6 +39,13 @@ class FeatureEngineeringBase:
         """
         self.df = validate_and_copy_dataframe(df)
         logger.debug(f"{self.__class__.__name__} initialized with DataFrame shape {self.df.shape}")
+
+    def _finish(self, df_result: pd.DataFrame, inplace: bool) -> Any:
+        """End a method that changes data: store the result and return self, or return the result."""
+        if not inplace:
+            return df_result
+        self.df = df_result
+        return self
 
     def get_dataframe(self) -> pd.DataFrame:
         """

@@ -51,7 +51,7 @@ class InvalidMethodError(ValidationError):
         super().__init__(message)
 
 
-class DataTypeError(ValidationError):
+class DataTypeError(ValidationError, TypeError):
     """Raised when a column has an unexpected data type."""
 
     def __init__(self, column_name: str, expected_type: str, actual_type: str):
@@ -60,6 +60,14 @@ class DataTypeError(ValidationError):
         self.actual_type = actual_type
         message = f"Column '{column_name}' has type '{actual_type}', expected '{expected_type}'"
         super().__init__(message)
+
+
+class InfiniteValuesError(ValidationError, ValueError):
+    """Raised when a column has infinite values that a calculation can't use."""
+
+    def __init__(self, column_name: str, advice: str = "Replace them first, for example with NaN."):
+        self.column_name = column_name
+        super().__init__(f"Column '{column_name}' contains infinite values. {advice}")
 
 
 class EmptyDataFrameError(ValidationError):

@@ -10,6 +10,7 @@ import logging
 from html import escape
 from typing import Dict, Any
 
+from ..constants import ALPHA
 from ..utils import map_strings, to_json_types
 
 # Configure logging
@@ -32,7 +33,7 @@ class ReportingMixin:
                               check_assumptions: bool = True,
                               report_effect_sizes: bool = True,
                               correct_multiple_tests: bool = True,
-                              alpha: float = 0.05) -> Dict[str, Any]:
+                              alpha: float = ALPHA) -> Dict[str, Any]:
         """
         Generate complete analysis report with all metrics in structured format.
 

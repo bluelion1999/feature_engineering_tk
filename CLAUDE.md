@@ -10,11 +10,13 @@ This file holds what every session needs. Read the linked page before working in
 |---|---|
 | Any code change | [conventions](docs/development/conventions.md) |
 | Where code belongs, stored state | [architecture](docs/development/architecture.md) |
+| Existing helpers, dependencies | [code map](docs/development/code-map.md) |
 | Tests | [testing](docs/development/testing.md) |
 | Statistics, choice of test | [statistics guide](docs/guides/statistics.md) |
 | Docs | [documentation](docs/development/documentation.md) |
 | Branches, pull requests, releases | [CONTRIBUTING](CONTRIBUTING.md) |
 | Method names and parameters | [API reference](docs/api.md) |
+| What to build next | [roadmap](docs/roadmap.md) |
 | Past changes | [CHANGELOG](CHANGELOG.md) |
 
 ## Commands
@@ -24,6 +26,7 @@ pip install -e ".[dev]"
 pytest tests/                                  # everything
 pytest tests/test_preprocessing.py -k outlier  # part of it
 python docs/generate_api.py                    # after changing a public method or docstring
+python docs/generate_code_map.py               # after adding a module or a shared function
 ```
 
 ## Rules
@@ -33,11 +36,12 @@ python docs/generate_api.py                    # after changing a public method 
 3. **Raise, don't hide.** Never catch a failure and return an empty result. For an unknown column, log a warning and continue.
 4. **Use `logger`, not `print()`**, and exceptions from `exceptions.py` for invalid values.
 5. **Use the helpers in `utils.py`** for column checks. Don't compare dtype names; pandas 3, nullable and PyArrow types all differ.
-6. **Expect missing values, constant columns and zero variance.** Undefined statistics stay NaN.
+6. **Expect missing values, constant columns and zero variance.** Undefined statistics stay NaN. Reject data without a clear meaning, such as repeated column names, instead of working around it ([rule](docs/development/conventions.md#bad-data)).
 7. **Seed anything random**, and never touch NumPy's global random state.
 8. **New statistics need a simulation** in `tests/test_calibration.py` showing a nominal error rate or coverage.
 9. **Support Python 3.8** and the minimum versions in `pyproject.toml`.
 10. **Test first**, and see the test fail for the right reason.
+11. **Write everything once.** Look in the code map before adding a helper, and put thresholds in `constants.py`.
 
 ## When you finish a change
 

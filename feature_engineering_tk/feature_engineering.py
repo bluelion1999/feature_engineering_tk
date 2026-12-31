@@ -4,21 +4,24 @@ import logging
 import joblib
 from itertools import combinations
 from pathlib import Path
-from sklearn.preprocessing import (
-    StandardScaler, MinMaxScaler, RobustScaler
-)
 from typing import List, Optional, Dict, Union, Any
 
 from ._encoders import (
     ObjectOrdinalEncoder, TextLabelEncoder, TextOneHotEncoder,
     _as_number, _as_objects, _as_text, _holds_numbers
 )
+from ._operations import DATETIME_PARTS, SCALERS, aggregation_name, datetime_features, log_offset
 from .base import FeatureEngineeringBase
+from .constants import BINNING_STRATEGIES, HIGH_CARDINALITY_COUNT, POLYNOMIAL_DEGREE, RATIO_EPSILON
 from .utils import (
+    require_finite,
+    require_list,
+    require_single_values,
     validate_columns,
     validate_numeric_columns
 )
 from .exceptions import (
+    DataTypeError,
     ValidationError,
     InvalidMethodError,
     TransformerNotFittedError,
@@ -82,7 +85,7 @@ class FeatureEngineer(FeatureEngineeringBase):
     """
 
     # Class constants for thresholds
-    HIGH_CARDINALITY_WARNING_THRESHOLD = 100  # Warn if cardinality exceeds this value
+    HIGH_CARDINALITY_WARNING_THRESHOLD = HIGH_CARDINALITY_COUNT  # Warn if cardinality exceeds this value
 
     def __init__(self, df: pd.DataFrame):
         """
@@ -115,8 +118,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         Returns:
             DataFrame with label-encoded columns
         """
-        if not isinstance(columns, list):
-            raise TypeError("columns must be a list")
+        require_list('columns', columns)
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -160,11 +162,7 @@ class FeatureEngineer(FeatureEngineeringBase):
             self.encoders[f"{col}_label"] = encoder
             logger.info(f"Label encoded column '{col}' with {num_classes} unique values")
 
-        # Fixed: Update self.df when inplace=True
-        if inplace:
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish(df_result, inplace)
 
     def encode_categorical_onehot(self, columns: List[str], drop_first: bool = False,
                                   prefix: Optional[Dict[str, str]] = None,
@@ -201,8 +199,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         Raises:
             ValidationError: If a new column would have the name of another column
         """
-        if not isinstance(columns, list):
-            raise TypeError("columns must be a list")
+        require_list('columns', columns)
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -214,6 +211,7 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         encoders = {}
         for col in valid_cols:
+            require_single_values(df_result[col], col)
             unique_count = df_result[col].nunique()
             if unique_count > self.HIGH_CARDINALITY_WARNING_THRESHOLD:
                 logger.warning(f"Column '{col}' has {unique_count} unique values. "
@@ -262,10 +260,7 @@ class FeatureEngineer(FeatureEngineeringBase):
             if encoder is not None:
                 self.encoders[name] = encoder
 
-        if inplace:
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish(df_result, inplace)
 
     def encode_categorical_ordinal(self, column: str, categories: List[Any],
                                     inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
@@ -300,6 +295,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         if not pd.isna(known).any():
             # A missing category is encoded as NaN instead of as an unknown value
             known = np.append(known, np.nan)
+        require_single_values(df_result[column], column)
         encoder = ObjectOrdinalEncoder(
             categories=[known],
             handle_unknown='use_encoded_value',
@@ -316,11 +312,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         self.encoders[f"{column}_ordinal"] = encoder
         logger.info(f"Ordinal encoded column '{column}' with {len(categories)} categories")
 
-        # Fixed: Update self.df when inplace=True
-        if inplace:
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish(df_result, inplace)
 
     def _scaler_key(self, method: str, columns: List[str]) -> str:
         """Return the storage key for a scaler, reusing the key already held by the same columns."""
@@ -370,26 +362,19 @@ class FeatureEngineer(FeatureEngineeringBase):
             >>> # Robust scaling (handles outliers better)
             >>> engineer.scale_features(['salary'], method='robust', inplace=True)
         """
-        if not isinstance(columns, list):
-            raise TypeError("columns must be a list")
+        require_list('columns', columns)
 
         if self.df.empty:
             raise EmptyDataFrameError(
                 "Cannot fit a scaler on an empty DataFrame (0 rows)"
             )
 
-        scalers_map = {
-            'standard': StandardScaler(),
-            'minmax': MinMaxScaler(),
-            'robust': RobustScaler()
-        }
-
-        if method not in scalers_map:
-            raise InvalidMethodError(method, list(scalers_map.keys()))
+        if method not in SCALERS:
+            raise InvalidMethodError(method, list(SCALERS))
 
         df_result = self.df if inplace else self.df.copy()
 
-        scaler = scalers_map[method]
+        scaler = SCALERS[method]()
 
         # Use shared validation utilities
         valid_cols = validate_numeric_columns(df_result, columns)
@@ -397,17 +382,15 @@ class FeatureEngineer(FeatureEngineeringBase):
         if not valid_cols:
             return df_result if not inplace else self
 
+        for col in valid_cols:
+            require_finite(df_result[col], col)
         df_result[valid_cols] = scaler.fit_transform(df_result[valid_cols])
         self.scalers[self._scaler_key(method, valid_cols)] = scaler
         logger.info(f"Scaled {len(valid_cols)} columns using {method} method")
 
-        # Fixed: Update self.df when inplace=True
-        if inplace:
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish(df_result, inplace)
 
-    def create_polynomial_features(self, columns: List[str], degree: int = 2,
+    def create_polynomial_features(self, columns: List[str], degree: int = POLYNOMIAL_DEGREE,
                                     interaction_only: bool = False,
                                     inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
         """
@@ -432,8 +415,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         Raises:
             ValueError: If degree not in (2, 3) or invalid parameters
         """
-        if not isinstance(columns, list):
-            raise TypeError("columns must be a list")
+        require_list('columns', columns)
         if degree not in [2, 3]:
             raise ValueError("degree must be 2 or 3")
 
@@ -479,10 +461,7 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         logger.info(f"Created {features_created} polynomial features")
 
-        if inplace:
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish(df_result, inplace)
 
     def create_binning(self, column: str, bins: Union[int, List[float]],
                        labels: Optional[List[str]] = None,
@@ -512,8 +491,10 @@ class FeatureEngineer(FeatureEngineeringBase):
                 duplicates='drop', returns an all-NaN column with no warning
                 at all. Use strategy='uniform' instead, which produces a
                 single degenerate-but-valid bin for constant data.
+            ValidationError: If the column has no values
+            InfiniteValuesError: If bins is a number and the column has infinite values
         """
-        if strategy not in ['quantile', 'uniform']:
+        if strategy not in BINNING_STRATEGIES:
             raise ValueError("strategy must be 'quantile' or 'uniform'")
 
         df_result = self.df if inplace else self.df.copy()
@@ -524,6 +505,13 @@ class FeatureEngineer(FeatureEngineeringBase):
             return df_result if not inplace else self
 
         counted = isinstance(bins, (int, np.integer))
+        values = df_result[column]
+        if values.isna().all():
+            raise ValidationError(f"Column '{column}' has no values to bin")
+        if pd.api.types.is_bool_dtype(values) and values.isna().any():
+            raise DataTypeError(column, 'numeric', str(values.dtype))
+        if counted:
+            require_finite(values, column)
         if strategy == 'quantile' and counted and df_result[column].nunique(dropna=True) == 1:
             raise ConstantColumnError(column, 'quantile binning')
 
@@ -559,11 +547,7 @@ class FeatureEngineer(FeatureEngineeringBase):
             logger.error(f"Error binning column '{column}': {e}")
             raise
 
-        # Fixed: Update self.df when inplace=True
-        if inplace:
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish(df_result, inplace)
 
     def create_log_transform(self, columns: List[str], inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
         """
@@ -576,8 +560,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         Returns:
             DataFrame with log-transformed columns
         """
-        if not isinstance(columns, list):
-            raise TypeError("columns must be a list")
+        require_list('columns', columns)
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -594,20 +577,15 @@ class FeatureEngineer(FeatureEngineeringBase):
                 logger.warning(f"Column '{col}' contains negative infinity, which has no logarithm. "
                                f"Those rows are NaN in '{col}_log'.")
                 values = values.mask(below_all)
-            min_val = values.min()
-            if pd.notna(min_val) and min_val <= 0:
-                offset = abs(min_val) + 1
+            offset = log_offset(values.min())
+            if offset:
                 df_result[f"{col}_log"] = np.log(values + offset)
                 logger.info(f"Log transformed column '{col}' with offset {offset}")
             else:
                 df_result[f"{col}_log"] = np.log(values)
                 logger.info(f"Log transformed column '{col}'")
 
-        # Fixed: Update self.df when inplace=True
-        if inplace:
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish(df_result, inplace)
 
     def create_sqrt_transform(self, columns: List[str], inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
         """
@@ -620,8 +598,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         Returns:
             DataFrame with sqrt-transformed columns
         """
-        if not isinstance(columns, list):
-            raise TypeError("columns must be a list")
+        require_list('columns', columns)
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -637,14 +614,10 @@ class FeatureEngineer(FeatureEngineeringBase):
             df_result[f"{col}_sqrt"] = np.sqrt(df_result[col])
             logger.info(f"Square root transformed column '{col}'")
 
-        # Fixed: Update self.df when inplace=True
-        if inplace:
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish(df_result, inplace)
 
     def create_datetime_features(self, column: str, features: Optional[List[str]] = None,
-                                  inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
+                                  inplace: bool = False, cyclical: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
         """
         Extract datetime features from a datetime column.
 
@@ -652,6 +625,8 @@ class FeatureEngineer(FeatureEngineeringBase):
             column: Column name containing datetime data
             features: List of features to extract (default: common features)
             inplace: If True, modifies internal dataframe. Default False.
+            cyclical: If True, parts that repeat, such as the month, become a sine
+                and a cosine column, so that December is next to January
 
         Returns:
             DataFrame with extracted datetime features
@@ -670,25 +645,9 @@ class FeatureEngineer(FeatureEngineeringBase):
         if features is None:
             features = ['year', 'month', 'day', 'dayofweek', 'hour', 'minute', 'quarter']
 
-        feature_extractors = {
-            'year': lambda x: x.dt.year,
-            'month': lambda x: x.dt.month,
-            'day': lambda x: x.dt.day,
-            'dayofweek': lambda x: x.dt.day_of_week,
-            'hour': lambda x: x.dt.hour,
-            'minute': lambda x: x.dt.minute,
-            'second': lambda x: x.dt.second,
-            'quarter': lambda x: x.dt.quarter,
-            'dayofyear': lambda x: x.dt.day_of_year,
-            'weekofyear': lambda x: x.dt.isocalendar().week,
-            'is_weekend': lambda x: x.dt.day_of_week.isin([5, 6]).astype(int),
-            'is_month_start': lambda x: x.dt.is_month_start.astype(int),
-            'is_month_end': lambda x: x.dt.is_month_end.astype(int),
-        }
-
         for feature in features:
-            if feature not in feature_extractors:
-                raise InvalidMethodError(feature, list(feature_extractors))
+            if feature not in DATETIME_PARTS:
+                raise InvalidMethodError(feature, list(DATETIME_PARTS))
 
         if not pd.api.types.is_datetime64_any_dtype(df_result[column]):
             if _holds_numbers(df_result[column]):
@@ -700,15 +659,12 @@ class FeatureEngineer(FeatureEngineeringBase):
                 raise ValidationError(f"Could not convert column '{column}' to datetime: {e}") from e
             logger.info(f"Converted column '{column}' to datetime")
 
-        for feature in features:
-            df_result[f"{column}_{feature}"] = feature_extractors[feature](df_result[column])
+        for name, values in datetime_features(df_result[column], column, features, cyclical).items():
+            df_result[name] = values
 
         logger.info(f"Created {len(features)} datetime features from column '{column}'")
 
-        if inplace:
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish(df_result, inplace)
 
     def create_aggregations(self, group_by: Union[str, List[str]],
                             agg_column: str,
@@ -751,7 +707,7 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         aggregated = {}
         for func in agg_funcs:
-            agg_name = f"{agg_column}_{'_'.join(map(str, group_by))}_{func}"
+            agg_name = aggregation_name(agg_column, group_by, func)
             try:
                 aggregated[agg_name] = df_result.groupby(group_by)[agg_column].transform(func)
             except Exception as e:
@@ -762,14 +718,11 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         logger.info(f"Created {len(aggregated)} aggregation features")
 
-        if inplace:
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish(df_result, inplace)
 
     def create_ratio_features(self, numerator: str, denominator: str,
                                name: Optional[str] = None,
-                               epsilon: float = 1e-8,
+                               epsilon: float = RATIO_EPSILON,
                                inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
         """
         Create ratio features from two numeric columns.
@@ -809,10 +762,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         df_result[name] = df_result[numerator] / divisor
         logger.info(f"Created ratio feature '{name}'")
 
-        if inplace:
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish(df_result, inplace)
 
     def create_flag_features(self, column: str, condition: Any,
                              flag_name: Optional[str] = None,
@@ -855,10 +805,7 @@ class FeatureEngineer(FeatureEngineeringBase):
             logger.error(f"Error creating flag feature: {e}")
             raise
 
-        if inplace:
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish(df_result, inplace)
 
     def save_transformers(self, filepath: Union[str, Path]) -> None:
         """

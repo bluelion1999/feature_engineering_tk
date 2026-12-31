@@ -11,6 +11,14 @@ from scipy import stats
 from typing import Dict, Any, List, Optional, Union
 
 from .. import statistical_utils
+from ..constants import (
+    ALPHA,
+    LARGE_DATASET_ROWS,
+    LOW_CARDINALITY,
+    MANY_FEATURES,
+    MEDIUM_CARDINALITY,
+    SMALL_DATASET_ROWS
+)
 from ..utils import countable, get_feature_columns, get_numeric_columns
 
 # Configure logging
@@ -213,14 +221,14 @@ class SuggestionsMixin:
 
             cardinality = countable(col_data).nunique()
 
-            if cardinality <= 5:
+            if cardinality <= LOW_CARDINALITY:
                 suggestions.append({
                     'feature': feature,
                     'suggestion': 'One-hot encode',
                     'reason': f'Low cardinality ({cardinality} unique values)',
                     'priority': 'high'
                 })
-            elif cardinality <= 15:
+            elif cardinality <= MEDIUM_CARDINALITY:
                 suggestions.append({
                     'feature': feature,
                     'suggestion': 'Target encode or ordinal encode',
@@ -253,7 +261,7 @@ class SuggestionsMixin:
         if self.task == 'classification' and len(numeric_features) > 0:
             relationships = self.analyze_feature_target_relationship(feature_columns=numeric_features)
             if not relationships.empty:
-                same_average = relationships[relationships['pvalue'] > 0.05]['feature'].tolist()
+                same_average = relationships[relationships['pvalue'] > ALPHA]['feature'].tolist()
                 pvalues = pd.Series({feature: _binned_pvalue(self.df[feature], self.df[self.target_column])
                                      for feature in same_average}, dtype=float).dropna()
                 if len(pvalues):
@@ -364,9 +372,9 @@ class SuggestionsMixin:
         task_info = self.get_task_info()
 
         # Dataset size categories
-        is_small = n_samples < 1000
-        is_large = n_samples > 50000
-        is_high_dim = n_features > 50
+        is_small = n_samples < SMALL_DATASET_ROWS
+        is_large = n_samples > LARGE_DATASET_ROWS
+        is_high_dim = n_features > MANY_FEATURES
 
         # Determine dataset size label
         if is_small:

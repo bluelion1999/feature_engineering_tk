@@ -27,10 +27,25 @@ import pandas as pd
 from scipy import stats
 from statsmodels.stats.multitest import multipletests
 from statsmodels.stats.oneway import anova_oneway
-from typing import Dict, List, Union, Callable, Optional, Any
+from typing import Dict, List, Sequence, Tuple, Union, Callable, Optional, Any
 import logging
 
-from .exceptions import InsufficientDataError
+from .constants import (
+    ALPHA,
+    BOOTSTRAP_SAMPLES,
+    COHENS_D_LIMITS,
+    CONFIDENCE_LEVEL,
+    CRAMERS_V_LIMITS,
+    MAX_PERCENT_LOW_EXPECTED,
+    MAX_SHAPIRO_ROWS,
+    MIN_EXPECTED_FREQUENCY,
+    MIN_GROUP_SIZE,
+    MIN_NORMALITY_ROWS,
+    RANDOM_STATE,
+    VARIANCE_EXPLAINED_LIMITS
+)
+from .exceptions import DataTypeError, InsufficientDataError
+from .utils import effect_size_name
 
 logger = logging.getLogger(__name__)
 
@@ -47,9 +62,29 @@ def _known_values(data: Any) -> np.ndarray:
     return values[~np.isnan(values)]
 
 
+def _known_numbers(data: Any, durations: bool = False) -> np.ndarray:
+    """Return the values that are not missing. Raise DataTypeError if they can't be averaged as numbers."""
+    try:
+        values = _known_values(data)
+    except (TypeError, ValueError) as error:
+        raise DataTypeError(getattr(data, 'name', None), 'numbers', _type_name(data)) from error
+    if values.dtype.kind == 'M' or (values.dtype.kind == 'm' and not durations):
+        raise DataTypeError(getattr(data, 'name', None), 'numbers', _type_name(data))
+    return values
+
+
+def _type_name(data: Any) -> str:
+    return str(getattr(data, 'dtype', type(data).__name__))
+
+
 def _is_constant(values: np.ndarray) -> bool:
     # Rounding can leave constant values with a tiny variance
     return len(values) > 1 and values.min() == values.max()
+
+
+def _shapiro(values: pd.Series) -> Tuple[float, float]:
+    """Return the statistic and p-value of the Shapiro-Wilk test, on a random sample of long columns."""
+    return stats.shapiro(values.sample(min(MAX_SHAPIRO_ROWS, len(values)), random_state=RANDOM_STATE))
 
 
 # =====================================================
@@ -58,7 +93,7 @@ def _is_constant(values: np.ndarray) -> bool:
 
 def check_normality(data: Union[np.ndarray, pd.Series],
                     method: str = 'shapiro',
-                    alpha: float = 0.05) -> Dict[str, Any]:
+                    alpha: float = ALPHA) -> Dict[str, Any]:
     """
     Test normality assumption using Shapiro-Wilk or other tests.
 
@@ -101,7 +136,7 @@ def check_normality(data: Union[np.ndarray, pd.Series],
 
     n = len(data_clean)
 
-    if n < 3:
+    if n < MIN_NORMALITY_ROWS:
         logger.warning(f"Sample size too small for normality test (n={n})")
         return {
             'test_name': method,
@@ -113,14 +148,14 @@ def check_normality(data: Union[np.ndarray, pd.Series],
         }
 
     # For large samples, use subsample to avoid computational issues
-    if n > 5000 and method == 'shapiro':
-        logger.info(f"Large sample (n={n}), using random subsample of 5000 for Shapiro-Wilk test")
+    if n > MAX_SHAPIRO_ROWS and method == 'shapiro':
+        logger.info(f"Large sample (n={n}), using random subsample of {MAX_SHAPIRO_ROWS} for Shapiro-Wilk test")
         # Use a local Generator instead of np.random.seed()/np.random.choice() so
         # this read-only analysis function does not mutate the caller's global
         # numpy random state as a side effect.
-        rng = np.random.default_rng(42)
-        data_clean = rng.choice(data_clean, size=5000, replace=False)
-        n = 5000
+        rng = np.random.default_rng(RANDOM_STATE)
+        data_clean = rng.choice(data_clean, size=MAX_SHAPIRO_ROWS, replace=False)
+        n = MAX_SHAPIRO_ROWS
 
     # Perform normality test
     if method == 'shapiro':
@@ -202,7 +237,7 @@ def check_normality(data: Union[np.ndarray, pd.Series],
 
 def check_homogeneity_of_variance(groups: List[Union[np.ndarray, pd.Series]],
                                    method: str = 'levene',
-                                   alpha: float = 0.05) -> Dict[str, Any]:
+                                   alpha: float = ALPHA) -> Dict[str, Any]:
     """
     Test equal variance assumption using Levene's test or Bartlett's test.
 
@@ -277,7 +312,7 @@ def check_homogeneity_of_variance(groups: List[Union[np.ndarray, pd.Series]],
 
 def validate_sample_size(groups: Union[List[Union[np.ndarray, pd.Series]], np.ndarray, pd.Series],
                         test_type: str = 'anova',
-                        min_size: int = 30) -> Dict[str, Any]:
+                        min_size: int = MIN_GROUP_SIZE) -> Dict[str, Any]:
     """
     Validate sample size requirements for statistical tests.
 
@@ -343,7 +378,7 @@ def validate_sample_size(groups: Union[List[Union[np.ndarray, pd.Series]], np.nd
 
 
 def check_chi2_expected_frequencies(contingency_table: Union[np.ndarray, pd.DataFrame],
-                                    min_expected: float = 5.0) -> Dict[str, Any]:
+                                    min_expected: float = float(MIN_EXPECTED_FREQUENCY)) -> Dict[str, Any]:
     """
     Check if chi-square test is valid based on expected cell frequencies.
 
@@ -387,11 +422,11 @@ def check_chi2_expected_frequencies(contingency_table: Union[np.ndarray, pd.Data
     min_expected_freq = expected.min()
 
     # Chi-square is valid if <20% of cells have expected frequency <5
-    valid = percent_below < 20
+    valid = percent_below < MAX_PERCENT_LOW_EXPECTED
 
     # Special case: 2x2 table with small samples
     is_2x2 = table.shape == (2, 2)
-    if is_2x2 and min_expected_freq < 5:
+    if is_2x2 and min_expected_freq < MIN_EXPECTED_FREQUENCY:
         recommendation = "Use Fisher's exact test (2x2 table with low expected frequencies)"
     elif valid:
         recommendation = "Chi-square test is appropriate"
@@ -462,9 +497,24 @@ def welch_anova(groups: List[Union[np.ndarray, pd.Series]]) -> Dict[str, float]:
 # EFFECT SIZE CALCULATIONS
 # =====================================================
 
+def _describe_effect_size(value: float, limits: Sequence[float], symbol: str) -> Dict[str, str]:
+    """Return an effect size's name and a sentence with the limits it lies between."""
+    name = effect_size_name(value, limits)
+    small, medium, large = limits
+    ranges = {
+        'negligible': f"{symbol} < {small}",
+        'small': f"{small} ≤ {symbol} < {medium}",
+        'medium': f"{medium} ≤ {symbol} < {large}",
+        'large': f"{symbol} ≥ {large}",
+    }
+    description = f"{name.capitalize()} effect size ({ranges[name]})" if name in ranges \
+        else "Cannot interpret (zero variance)"
+    return {'interpretation': name, 'description': description}
+
+
 def _interpret_variance_explained(value: float, symbol: str) -> Dict[str, Any]:
     """
-    Interpret a proportion-of-variance effect size (cutoffs 0.01 / 0.06 / 0.14).
+    Interpret a proportion-of-variance effect size.
 
     Args:
         value: Effect size; NaN is reported as 'undefined'
@@ -473,26 +523,12 @@ def _interpret_variance_explained(value: float, symbol: str) -> Dict[str, Any]:
     Returns:
         Dictionary with interpretation, percent_variance_explained, description
     """
-    if np.isnan(value):
-        interpretation = 'undefined'
-        description = "Cannot interpret (zero variance)"
-    elif value < 0.01:
-        interpretation = 'negligible'
-        description = f"Negligible effect size ({symbol} < 0.01)"
-    elif value < 0.06:
-        interpretation = 'small'
-        description = f"Small effect size (0.01 ≤ {symbol} < 0.06)"
-    elif value < 0.14:
-        interpretation = 'medium'
-        description = f"Medium effect size (0.06 ≤ {symbol} < 0.14)"
-    else:
-        interpretation = 'large'
-        description = f"Large effect size ({symbol} ≥ 0.14)"
+    effect = _describe_effect_size(value, VARIANCE_EXPLAINED_LIMITS, symbol)
 
     return {
-        'interpretation': interpretation,
+        'interpretation': effect['interpretation'],
         'percent_variance_explained': 0.0 if np.isnan(value) else value * 100,
-        'description': description
+        'description': effect['description']
     }
 
 
@@ -528,8 +564,8 @@ def cohens_d(group1: Union[np.ndarray, pd.Series],
         'medium'
     """
     # Clean data
-    g1_clean = _known_values(group1)
-    g2_clean = _known_values(group2)
+    g1_clean = _known_numbers(group1)
+    g2_clean = _known_numbers(group2)
 
     # Calculate means
     mean1 = np.mean(g1_clean)
@@ -559,27 +595,12 @@ def cohens_d(group1: Union[np.ndarray, pd.Series],
         d = mean_diff / denominator
 
     # Interpret effect size
-    abs_d = abs(d)
-    if np.isnan(abs_d):
-        interpretation = 'undefined'
-        description = "Cannot interpret (zero variance)"
-    elif abs_d < 0.2:
-        interpretation = 'negligible'
-        description = "Negligible effect size (d < 0.2)"
-    elif abs_d < 0.5:
-        interpretation = 'small'
-        description = "Small effect size (0.2 ≤ d < 0.5)"
-    elif abs_d < 0.8:
-        interpretation = 'medium'
-        description = "Medium effect size (0.5 ≤ d < 0.8)"
-    else:
-        interpretation = 'large'
-        description = "Large effect size (d ≥ 0.8)"
+    effect = _describe_effect_size(abs(d), COHENS_D_LIMITS, 'd')
 
     return {
         'cohens_d': d,
-        'interpretation': interpretation,
-        'description': description,
+        'interpretation': effect['interpretation'],
+        'description': effect['description'],
         'mean_diff': mean_diff,
         'pooled_std': denominator if pooled else None
     }
@@ -621,7 +642,7 @@ def eta_squared(groups: List[Union[np.ndarray, pd.Series]],
     """
     # Calculate from raw data if groups provided
     if groups is not None:
-        groups_clean = [_known_values(g) for g in groups]
+        groups_clean = [_known_numbers(g, durations=True) for g in groups]
         all_data = np.concatenate(groups_clean)
 
         # Calculate SS_between and SS_total
@@ -762,40 +783,13 @@ def cramers_v(contingency_table: Union[np.ndarray, pd.DataFrame],
         else:
             v = np.sqrt(phi2_tilde / denom)
 
-    # Interpret based on degrees of freedom
+    # The limits depend on the smaller dimension of the table
+    interpretation = effect_size_name(v, CRAMERS_V_LIMITS.get(min_dim, CRAMERS_V_LIMITS[3]))
     if np.isnan(v):
-        interpretation = 'undefined'
         description = "Cannot interpret (invalid table)"
-    elif min_dim == 1:
-        if v < 0.10:
-            interpretation = 'negligible'
-        elif v < 0.30:
-            interpretation = 'small'
-        elif v < 0.50:
-            interpretation = 'medium'
-        else:
-            interpretation = 'large'
-        description = f"{interpretation.capitalize()} effect size for 2x2 table (V = {v:.3f})"
-    elif min_dim == 2:
-        if v < 0.07:
-            interpretation = 'negligible'
-        elif v < 0.21:
-            interpretation = 'small'
-        elif v < 0.35:
-            interpretation = 'medium'
-        else:
-            interpretation = 'large'
-        description = f"{interpretation.capitalize()} effect size for 3xK table (V = {v:.3f})"
     else:
-        if v < 0.06:
-            interpretation = 'negligible'
-        elif v < 0.17:
-            interpretation = 'small'
-        elif v < 0.29:
-            interpretation = 'medium'
-        else:
-            interpretation = 'large'
-        description = f"{interpretation.capitalize()} effect size for large table (V = {v:.3f})"
+        table_name = {1: '2x2 table', 2: '3xK table'}.get(min_dim, 'large table')
+        description = f"{interpretation.capitalize()} effect size for {table_name} (V = {v:.3f})"
 
     result = {
         'cramers_v': v,
@@ -837,7 +831,7 @@ def pearson_r_to_d(r: float) -> float:
 
 def apply_multiple_testing_correction(pvalues: Union[List[float], np.ndarray],
                                       method: str = 'fdr_bh',
-                                      alpha: float = 0.05) -> Dict[str, Any]:
+                                      alpha: float = ALPHA) -> Dict[str, Any]:
     """
     Apply multiple testing correction to p-values.
 
@@ -922,7 +916,7 @@ def apply_multiple_testing_correction(pvalues: Union[List[float], np.ndarray],
 # =====================================================
 
 def calculate_mean_ci(data: Union[np.ndarray, pd.Series],
-                     confidence: float = 0.95) -> Dict[str, Any]:
+                     confidence: float = CONFIDENCE_LEVEL) -> Dict[str, Any]:
     """
     Calculate confidence interval for the mean using t-distribution.
 
@@ -946,7 +940,7 @@ def calculate_mean_ci(data: Union[np.ndarray, pd.Series],
         Mean: 99.23 [95.12, 103.34]
     """
     # Clean data
-    data_clean = _known_values(data)
+    data_clean = _known_numbers(data)
 
     n = len(data_clean)
     if n < 2:
@@ -979,7 +973,7 @@ def calculate_mean_ci(data: Union[np.ndarray, pd.Series],
 
 def calculate_correlation_ci(r: float,
                              n: int,
-                             confidence: float = 0.95,
+                             confidence: float = CONFIDENCE_LEVEL,
                              method: str = 'pearson') -> Dict[str, Any]:
     """
     Calculate confidence interval for a correlation using Fisher Z-transformation.
@@ -1059,8 +1053,8 @@ def calculate_correlation_ci(r: float,
 
 def bootstrap_ci(data: Union[np.ndarray, pd.Series],
                 statistic_func: Callable[[np.ndarray], float],
-                n_bootstrap: int = 1000,
-                confidence: float = 0.95,
+                n_bootstrap: int = BOOTSTRAP_SAMPLES,
+                confidence: float = CONFIDENCE_LEVEL,
                 random_state: Optional[int] = None) -> Dict[str, Any]:
     """
     Calculate bootstrap confidence interval for any statistic.

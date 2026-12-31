@@ -12,6 +12,7 @@ ROOT = Path(__file__).parent.parent
 DOCS = ROOT / 'docs'
 EXECUTABLE = [ROOT / 'README.md'] + sorted((DOCS / 'guides').glob('*.md'))
 LINKED = [ROOT / 'README.md', ROOT / 'CLAUDE.md', ROOT / 'CONTRIBUTING.md', DOCS / 'README.md', DOCS / 'upgrading.md',
+          DOCS / 'roadmap.md',
           *sorted((DOCS / 'guides').glob('*.md')), *sorted((DOCS / 'development').glob('*.md'))]
 REPO_URL = 'https://github.com/bluelion1999/feature_engineering_tk/blob/master/'
 
@@ -58,11 +59,12 @@ def test_links_resolve(path):
     assert not broken
 
 
-def test_api_reference_is_current():
-    spec = importlib.util.spec_from_file_location('generate_api', DOCS / 'generate_api.py')
+@pytest.mark.parametrize('script, page', [('generate_api', 'api.md'), ('generate_code_map', 'development/code-map.md')])
+def test_generated_pages_are_current(script, page):
+    spec = importlib.util.spec_from_file_location(script, DOCS / f'{script}.py')
     generator = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(generator)
-    assert _read(DOCS / 'api.md') == generator.render(), 'Run: python docs/generate_api.py'
+    assert _read(DOCS / page) == generator.render(), f'Run: python docs/{script}.py'
 
 
 def test_claude_md_stays_short():

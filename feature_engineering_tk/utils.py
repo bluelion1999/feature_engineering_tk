@@ -6,18 +6,14 @@ all feature engineering toolkit classes.
 """
 
 import logging
-from typing import Any, Callable, List, Optional, Union
+from typing import Any, Callable, List, Optional, Sequence, Union
 import pandas as pd
 import numpy as np
 
-from .exceptions import ColumnNotFoundError
+from .constants import EFFECT_SIZE_NAMES, ID_DISTINCT_RATIO, ID_MIN_DISTINCT
+from .exceptions import ColumnNotFoundError, DataTypeError, InfiniteValuesError, ValidationError
 
 logger = logging.getLogger(__name__)
-
-# A non-numeric column with more distinct values than this, and with more than
-# this share of its values distinct, looks like an identifier, not a category.
-_ID_MIN_DISTINCT = 20
-_ID_DISTINCT_RATIO = 0.5
 
 # Results of pd.api.types.infer_dtype for date and time values
 _DATETIME_KINDS = {'datetime64', 'datetime', 'date', 'timedelta64', 'timedelta', 'time', 'period'}
@@ -70,14 +66,55 @@ def validate_and_copy_dataframe(df: pd.DataFrame) -> pd.DataFrame:
 
     Raises:
         TypeError: If input is not a pandas DataFrame
+        ValidationError: If several columns have the same name
     """
     if not isinstance(df, pd.DataFrame):
         raise TypeError("Input must be a pandas DataFrame")
+    require_unique_names(df)
+
+    sparse = [col for col, dtype in df.dtypes.items() if isinstance(dtype, pd.SparseDtype)]
+    if sparse:
+        logger.warning(f"Columns {sparse} are sparse, which many methods don't support. "
+                       "Convert each with df[column].sparse.to_dense().")
 
     if df.empty:
         logger.warning("Initializing with empty DataFrame")
 
     return df.copy()
+
+
+def require_unique_names(df: pd.DataFrame) -> None:
+    """Raise ValidationError if several columns have the same name."""
+    if not df.columns.is_unique:
+        repeated = list(df.columns[df.columns.duplicated()].unique())
+        raise ValidationError(f"Column names must be unique, but these are repeated: {repeated}. Rename them, or keep "
+                              "the first of each with df.loc[:, ~df.columns.duplicated()].")
+
+
+def require_finite(values: pd.Series, column: str, **advice: str) -> None:
+    """Raise InfiniteValuesError if a column has infinite values."""
+    if is_infinite(values).any():
+        raise InfiniteValuesError(column, **advice)
+
+
+def require_single_values(values: pd.Series, column: str) -> None:
+    """Raise DataTypeError if cells hold lists, dictionaries or other collections."""
+    if countable(values) is not values:
+        raise DataTypeError(column, 'single values. Split lists into rows with df.explode() or into columns',
+                            'collections in its cells')
+
+
+def require_list(name: str, value: Any) -> None:
+    """Raise TypeError if an argument is not a list."""
+    if not isinstance(value, list):
+        raise TypeError(f"{name} must be a list, got {type(value).__name__}")
+
+
+def effect_size_name(value: float, limits: Sequence[float]) -> str:
+    """Return 'negligible', 'small', 'medium' or 'large', given where the last three begin."""
+    if np.isnan(value):
+        return 'undefined'
+    return EFFECT_SIZE_NAMES[int(np.searchsorted(limits, value, side='right'))]
 
 
 def validate_columns(
@@ -297,7 +334,7 @@ def encode_categories(X: pd.DataFrame) -> pd.DataFrame:
 
         known = col_codes[col_codes >= 0]
         n_distinct = len(np.unique(known))
-        if n_distinct > _ID_MIN_DISTINCT and n_distinct / len(known) > _ID_DISTINCT_RATIO:
+        if n_distinct > ID_MIN_DISTINCT and n_distinct / len(known) > ID_DISTINCT_RATIO:
             logger.warning(f"Column '{col}' looks like an identifier "
                            f"({n_distinct} distinct values in {len(known)} rows), skipping")
             continue
@@ -372,7 +409,7 @@ def countable(data: Union[pd.Series, pd.DataFrame]) -> Union[pd.Series, pd.DataF
     with their text. Everything else is unchanged.
     """
     if isinstance(data, pd.DataFrame):
-        columns = [data.iloc[:, i] for i in range(data.shape[1])]
+        columns = [data[name] for name in data.columns]
         counted = [countable(column) for column in columns]
         if all(new is old for new, old in zip(counted, columns)):
             return data

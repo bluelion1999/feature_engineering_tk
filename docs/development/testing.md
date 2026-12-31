@@ -22,8 +22,23 @@ Then run `pytest` with that environment's Python.
 - **Statistics need a simulation** in `test_calibration.py`: a test must reject at its nominal rate when there is no effect, and an interval must cover the truth at its nominal rate. Running without an error doesn't show that a statistic is right.
 - Use fixed seeds.
 
+## Checks for the whole library
+
+| File | Checks |
+|---|---|
+| `behavior.py` | Not a test: a list of operations and about 30 kinds of column, which the contract test uses |
+| `test_contract.py` | Every operation leaves its input alone, gives the same result with `inplace=True`, and works with every kind of number |
+| `test_structure.py` | Code, constants and choices are written once |
+
+Before changing how something works inside, keep a copy of the current code. Afterwards, compare the results, errors and log messages of all combinations:
+
+```bash
+git worktree add ../before master
+python -m tests.behavior ../before
+```
+
 ## Documentation
 
-`test_docs.py` runs every Python example in `README.md` and `docs/guides/`, checks relative links, and checks that `docs/api.md` is current.
+`test_docs.py` runs every Python example in `README.md` and `docs/guides/`, checks relative links, and checks that `docs/api.md` and the [code map](code-map.md) are current.
 
 Running the notebooks writes output files next to them. Run copies outside the repository.

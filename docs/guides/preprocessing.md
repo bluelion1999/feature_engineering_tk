@@ -14,6 +14,18 @@ df = pd.DataFrame({
 })
 ```
 
+## Data that is rejected
+
+Some problems have no safe automatic fix, so the library stops and says what is wrong:
+
+| Problem | Error | What to do |
+|---|---|---|
+| Several columns with the same name | `ValidationError`, as soon as you pass the DataFrame | Rename them, or keep the first of each with `df.loc[:, ~df.columns.duplicated()]` |
+| Infinite values, when scaling, binning or selecting features | `InfiniteValuesError` | Find them with `detect_infinite_values()`, then replace them with NaN or a limit |
+| Lists or dictionaries in cells, when encoding or filling | `DataTypeError` | Split them with `df.explode()` or into columns |
+
+Sparse columns give a warning, because many methods don't support them. Missing values are normal input and are not rejected.
+
 ## Keeping the result
 
 By default a method returns a changed copy and leaves the preprocessor as it was. Pass `inplace=True` to change the preprocessor and chain calls.
@@ -80,8 +92,17 @@ quality = preprocessor.validate_data_quality()
 print(quality['missing_values'], quality['issues_found'])
 preprocessor.detect_infinite_values()
 
+# Suspicious values. Nothing is changed
+print(quality['placeholder_values'], quality['numbers_as_text'], quality['similar_categories'])
+
 # Every inplace=True step is recorded
 print(preprocessor.get_preprocessing_summary())
 preprocessor.export_summary('preprocessing.md', format='markdown')
 preprocessor.export_summary('preprocessing.json', format='json')
 ```
+
+`validate_data_quality()` lists what deserves a look, because only you know whether it is wrong:
+
+- **`placeholder_values`:** numbers such as -999 that repeat and lie far from the rest, and text such as `N/A`. Replace real placeholders with missing values, or they distort every average.
+- **`numbers_as_text`:** text columns that only hold numbers. Codes with leading zeros, such as `01234`, are left out.
+- **`similar_categories`:** categories that differ only in case or spaces. `clean_string_columns()` joins them.

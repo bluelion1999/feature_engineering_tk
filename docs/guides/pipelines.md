@@ -38,6 +38,10 @@ train_features = features.fit_transform(X_train)
 test_features = features.transform(X_test)  # same columns, using values from training
 ```
 
+### Choose columns by kind
+
+Instead of a list, write `'numeric'`, `'text'`, `'datetime'` or `'all'`. The step uses the columns of that kind that reach it in training, and the same ones for new data. `'numeric'` includes one-hot columns if they come from an earlier step, so scale before you encode.
+
 ## Cross-validate a whole model
 
 Inside a scikit-learn pipeline, every fold learns its own values, so the held-out rows never influence the features.
@@ -53,6 +57,37 @@ print(cross_val_score(model, X_train, y_train).mean())
 model.fit(X_train, y_train)
 print(model.score(X_test, y_test))
 ```
+
+## Select features and tune options
+
+The `select` step keeps the most useful columns. Because it runs inside each fold, cross-validation gives an honest score. Choosing features on all the data first can make pure noise look predictive.
+
+```python
+from sklearn.model_selection import GridSearchCV
+
+selecting = FeaturePipeline([
+    ('clean_text', 'text'),
+    ('impute', 'numeric'),
+    ('scale', 'numeric'),
+    ('onehot', 'text'),
+    ('select', 'all', {'k': 5}),
+])
+search = GridSearchCV(
+    make_pipeline(selecting, LogisticRegression()),
+    {'featurepipeline__select__k': [2, 5], 'featurepipeline__impute__strategy': ['mean', 'median']},
+    cv=3,
+)
+search.fit(X_train, y_train)
+print(search.best_params_)
+```
+
+Every option is a parameter named `step__option`. If a step occurs more than once, the second is `scale_2`, the third `scale_3`.
+
+| `method` | Keeps | Judges |
+|---|---|---|
+| `importance` | The `k` best by random forest. Needs the target | Every column. Dates, identifiers and constant columns can't be scored and are dropped |
+| `correlation` | One of each group of numeric columns that correlate above `threshold` | Numeric columns, the rest stay |
+| `variance` | Columns that vary more than `threshold` | Numeric columns, the rest stay |
 
 ## Columns with many categories
 
@@ -99,14 +134,16 @@ Only load files you trust, and load them with the same package versions that sav
 | `ordinal` | Number the categories | `categories`: ordered list by column (sorted) |
 | `group_rare` | Replace uncommon categories | `min_share` of the rows (0.01); `other`: their new name (`'other'`) |
 | `target_encode` | Average target of the category | `smoothing` (10); `folds` (5); `task`: auto, classification, regression (auto); `random_state` (42) |
+| `clean_text` | Make spelling consistent, so `'NYC '` and `'nyc'` are one category | `operations`: strip, lower, upper, title, remove_punctuation, remove_digits, remove_extra_spaces (strip, lower) |
 | `scale` | Put columns on a common scale | `method`: standard, minmax, robust (standard) |
 | `log`, `sqrt` | Transform into a new column | None |
 | `bin` | Group numbers into bins | `bins`: count or edges (5); `strategy`: quantile, uniform (quantile); `labels` |
 | `polynomial` | Powers and products | `degree`: 2 or 3 (2); `interaction_only` (False) |
 | `ratio` | Divide the first column by the second | `name`; `epsilon` (1e-8) |
 | `aggregate` | Statistics of each row's group | `group_by` (required); `agg_funcs` (mean, std) |
-| `datetime` | Parts of a date | `features`; `format` |
+| `datetime` | Parts of a date | `features`; `format`; `cyclical` (False): sine and cosine of parts that repeat |
 | `flag` | 1 where a condition holds | `condition`: value or function (required); `flag_name` |
+| `select` | Keep the most useful columns | `method`: importance, correlation, variance (importance); `k` (10); `threshold` (0.7 for correlation, 0 for variance); `task`: auto, classification, regression (auto); `random_state` (42) |
 | `drop` | Remove columns | None |
 
 - `bin` returns bin numbers, unless you pass `labels`.
@@ -122,7 +159,7 @@ Only load files you trust, and load them with the same package versions that sav
 | A category not seen in training | All zeros for `onehot`, -1 for `ordinal`, the overall average for `target_encode`, with a warning. `'other'` for `group_rare` |
 | A group not seen in training | Missing, with a warning |
 | Values below what `log` or `sqrt` can handle | Missing, with a warning |
-| Infinite numbers | `ValidationError` from `scale`. In training, from every step that learns from numbers, except `cap_outliers` with `iqr` |
+| Infinite numbers | `InfiniteValuesError` from `scale`. In training, from every step that learns from numbers, except `cap_outliers` with `iqr` |
 | Numbers beyond the training range | The first or last bin, or missing if you gave the edges |
 
 Add an `impute` step after `aggregate`, `log` or `sqrt` if your model can't handle missing values.

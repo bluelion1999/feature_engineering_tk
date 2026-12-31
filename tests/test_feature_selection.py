@@ -97,7 +97,7 @@ class TestSelectByVariance:
 
     def test_infinite_values_still_raise(self):
         df = pd.DataFrame({'x': [1.0, np.inf, 2.0], 'target': [0, 1, 0]})
-        with pytest.raises(ValueError, match='infinity'):
+        with pytest.raises(ValueError, match="'x'.*infinite"):
             FeatureSelector(df, target_column='target').select_by_variance()
 
     def test_no_target_column_still_works(self, classification_df):

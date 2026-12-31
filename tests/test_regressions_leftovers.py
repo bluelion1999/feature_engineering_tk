@@ -90,7 +90,7 @@ class TestColumnsOfLists:
 
     @pytest.mark.parametrize('df', [
         pd.DataFrame(index=[1, 2]),
-        pd.DataFrame([[1, 'a', 'b'], [1, 'a', 'b']], columns=['n', 'x', 'x'], index=[0, 0]),
+        pd.DataFrame([[1, 'a', 'b'], [1, 'a', 'b']], columns=['n', 'x', 'z'], index=[0, 0]),
         pd.DataFrame({'mixed': pd.Series([1, 'a', None, 1], dtype=object)}),
     ])
     def test_other_data_is_not_changed(self, df):

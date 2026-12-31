@@ -140,3 +140,6 @@ Thumbs.db
 # Agents, skills, and settings.json live on disk and are used locally but
 # are intentionally excluded from git; see CONTRIBUTING.md.
 .claude/
+
+# Knowledge graph written by graphify
+graphify-out/

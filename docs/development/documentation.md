@@ -8,6 +8,7 @@ Each fact has one home. Link to it from anywhere else.
 | How to do a task | `docs/guides/` |
 | Methods and parameters | Docstrings, which generate `docs/api.md` |
 | What changed in a release | `CHANGELOG.md` |
+| What is planned | `docs/roadmap.md`. Remove an item when it ships |
 | What users must change after a major release | `docs/upgrading.md` |
 | How the code is organized and written | `docs/development/` |
 | Git, pull requests and releases | `CONTRIBUTING.md` |
@@ -17,6 +18,7 @@ Each fact has one home. Link to it from anywhere else.
 ## Rules
 
 - After changing a public method or its docstring summary, run `python docs/generate_api.py`.
+- After adding a module or a shared function, run `python docs/generate_code_map.py`.
 - Guide examples must run from top to bottom. Tests check this.
 - Don't mark anything as new, or give test counts. Both go out of date.
 - `README.md` is for users: no testing or development details. It is also the PyPI page, so its links must be full URLs.

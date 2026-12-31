@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`select` step** in `FeaturePipeline`: keeps the most useful columns by importance, correlation or variance. It chooses in training, so cross-validation stays honest.
+- **Tuning:** every step option is a parameter, such as `select__k` in `GridSearchCV` or `set_params()`.
+- **Column groups:** `'numeric'`, `'text'`, `'datetime'` or `'all'` instead of a list of columns.
+- **`clean_text` step:** the operations of `clean_string_columns()`, for new data too.
+- **Cyclical dates:** `create_datetime_features(cyclical=True)` and the `datetime` step give a sine and a cosine, so that December is next to January.
+- **More data quality checks:** `validate_data_quality()` also reports placeholders such as -999 or `N/A`, numbers stored as text, and categories that differ only in case or spaces.
+- A [roadmap](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/roadmap.md) for 3.3 to 4.0.
+
+- `InfiniteValuesError`, which names the column. It is also a `ValueError` and a `ValidationError`, so existing code still catches it.
+
+### Fixed
+
+- `handle_outliers(method='iqr', action='cap')` crashed on `float32` columns with pandas 3. Capped `float32` columns now stay `float32` with every version of pandas.
+- `handle_missing_values(strategy='interpolate')` crashed on nullable columns with pandas 1.5.
+
+### Changed
+
+- **Repeated column names raise `ValidationError`** as soon as a DataFrame is passed to any class. Some methods used to accept them, others crashed or mixed the columns up. Rename them, or keep the first of each with `df.loc[:, ~df.columns.duplicated()]`.
+- Problems in the data now give an error that names the column and says what to do: infinite values when scaling, binning or selecting features, lists in cells when encoding or filling, and text or dates passed to `cohens_d()`, `eta_squared()` or `calculate_mean_ci()`. These used to be errors from pandas, NumPy or scikit-learn. For text passed to these three functions, the error is no longer a `ValueError`.
+- `create_binning()` raises `ValidationError` for a column without values, instead of adding an empty column.
+- Sparse columns give a warning, because many methods don't support them.
+- `DataTypeError` is also a `TypeError`.
+- Thresholds, defaults and shared calculations are each defined in one place. Results don't change.
+- `handle_outliers(action='cap')` logs the limits it used.
+
 ## [3.2.1] - 2026-12-31
 
 A bugfix release. Some fixes change results, or raise an error for calls that used to run:

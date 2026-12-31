@@ -15,10 +15,12 @@
 - [API reference](api.md): every public method and its parameters
 - [Upgrading](upgrading.md): what to change between major versions
 - [Changelog](../CHANGELOG.md): what changed in each release
+- [Roadmap](roadmap.md): what is planned
 
 ## Working on the toolkit
 
 - [Architecture](development/architecture.md): modules and how they fit together
+- [Code map](development/code-map.md): dependencies and shared functions
 - [Conventions](development/conventions.md): code patterns and naming
 - [Testing](development/testing.md): how to run and write tests
 - [Documentation](development/documentation.md): where each fact belongs

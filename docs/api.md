@@ -102,7 +102,7 @@ Create it with `FeatureEngineer(df)`.
 - **`create_binning(column, bins, labels=None, strategy='quantile', inplace=False)`**: Bin continuous features into discrete intervals.
 - **`create_log_transform(columns, inplace=False)`**: Apply log transformation to features.
 - **`create_sqrt_transform(columns, inplace=False)`**: Apply square root transformation to features.
-- **`create_datetime_features(column, features=None, inplace=False)`**: Extract datetime features from a datetime column.
+- **`create_datetime_features(column, features=None, inplace=False, cyclical=False)`**: Extract datetime features from a datetime column.
 - **`create_aggregations(group_by, agg_column, agg_funcs=None, inplace=False)`**: Create aggregation features based on grouping.
 - **`create_ratio_features(numerator, denominator, name=None, epsilon=1e-08, inplace=False)`**: Create ratio features from two numeric columns.
 - **`create_flag_features(column, condition, flag_name=None, inplace=False)`**: Create binary flag features based on conditions.
@@ -135,6 +135,8 @@ Create it with `FeaturePipeline(steps)`.
 - **`fit(X, y=None)`**: Learn every step's values from training data.
 - **`fit_transform(X, y=None)`**: Learn from training data and return it transformed.
 - **`transform(X)`**: Apply the learned steps to data.
+- **`get_params(deep=True)`**: Get the parameters: the steps and, if deep, every step's options.
+- **`set_params(**params)`**: Set the steps, or single options of a step. Call fit again afterwards.
 - **`get_feature_names_out(input_features=None)`**: Get the names of the columns that transform returns.
 
 ## Functions

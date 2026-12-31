@@ -4,12 +4,27 @@ import json
 import logging
 import re
 import unicodedata
-from typing import List, Optional, Union, Dict, Any, Callable
+from typing import List, Optional, Tuple, Union, Dict, Any, Callable
 from datetime import datetime
 from itertools import takewhile
 from numbers import Number
 
+from ._operations import iqr_limits, missing_indicator, zscore_limits
 from .base import FeatureEngineeringBase
+from .constants import (
+    DESTRUCTIVE_SHARE,
+    HIGH_CARDINALITY_RATIO,
+    IQR_MULTIPLIER,
+    MIN_PLACEHOLDER_COUNT,
+    MISSING_INDICATOR_SUFFIX,
+    OUTLIER_ACTIONS,
+    OUTLIER_METHODS,
+    PLACEHOLDER_NUMBERS,
+    PLACEHOLDER_TEXT,
+    REPORT_WIDTH,
+    TEXT_OPERATIONS,
+    ZSCORE_THRESHOLD
+)
 from .utils import (
     validate_columns,
     get_numeric_columns,
@@ -17,7 +32,8 @@ from .utils import (
     get_string_columns,
     countable,
     has_decimals,
-    is_infinite,
+    require_list,
+    require_single_values,
     to_json_types,
     value_kind
 )
@@ -34,6 +50,14 @@ logger = logging.getLogger(__name__)
 PUNCTUATION = re.compile(r'[^\w\s]+')
 
 
+def _text_columns(df: pd.DataFrame, columns: List[str]) -> List[str]:
+    """Return the columns that hold text, with a warning if there are none."""
+    found = get_string_columns(df, columns)
+    if not found:
+        logger.warning("No valid string columns to process")
+    return found
+
+
 def _fill_numbers(df: pd.DataFrame, fill_values: pd.Series) -> None:
     """Fill missing numbers in df, one value per column."""
     for col, value in fill_values.items():
@@ -42,6 +66,16 @@ def _fill_numbers(df: pd.DataFrame, fill_values: pd.Series) -> None:
         if pd.api.types.is_integer_dtype(df[col]) and value % 1 != 0:
             df[col] = df[col].astype('Float64')  # nullable integers can't hold a fraction
         df[col] = df[col].fillna(value)
+
+
+def _interpolate(values: pd.Series, method: str) -> pd.Series:
+    """Fill missing numbers from the values around them."""
+    if not isinstance(values.array, (pd.arrays.IntegerArray, pd.arrays.FloatingArray)) or not values.isna().any():
+        return values.interpolate(method=method)
+    # pandas 1.5 can't interpolate nullable columns
+    floats = pd.Series(values.to_numpy(dtype=float, na_value=np.nan), index=values.index, name=values.name)
+    dtype = values.dtype if pd.api.types.is_float_dtype(values) else 'Float64'
+    return floats.interpolate(method=method).astype(dtype)
 
 
 def _convert(values: pd.Series, dtype: Any) -> pd.Series:
@@ -73,6 +107,38 @@ def _convert(values: pd.Series, dtype: Any) -> pd.Series:
         if (converted.dropna().astype(object) != before.dropna().astype(object)).any():
             raise ValueError("some numbers are outside the range of the new type")
     return converted
+
+
+def _placeholder_numbers(values: pd.Series) -> Dict[Any, int]:
+    """Return numbers such as -999 that occur repeatedly and lie far outside the other values, with their counts."""
+    if isinstance(values.dtype, pd.SparseDtype):
+        values = values.sparse.to_dense()
+    counts = {}
+    for number in PLACEHOLDER_NUMBERS:
+        is_number = (values == number).fillna(False).astype(bool)
+        others = values[~is_number & ~values.isin(PLACEHOLDER_NUMBERS) & ~_infinite(values)].dropna()
+        if is_number.sum() < MIN_PLACEHOLDER_COUNT or others.empty:
+            continue
+        low, high = float(others.min()), float(others.max())
+        if max(low - number, number - high) > high - low:
+            counts[number] = int(is_number.sum())
+    return counts
+
+
+def _are_numbers(text: pd.Series) -> bool:
+    """Check whether every text is a number. Codes with leading zeros, such as '01234', are not."""
+    if text.empty or text.str.match(r'\s*0\d').any():
+        return False
+    numbers = pd.to_numeric(text, errors='coerce').astype(float)
+    return bool(np.isfinite(numbers).all())
+
+
+def _similar_categories(text: pd.Series) -> List[List[str]]:
+    """Return groups of different texts that are equal without regard to case and spaces."""
+    groups = {}
+    for value in sorted(text.unique()):
+        groups.setdefault(' '.join(value.split()).casefold(), []).append(value)
+    return [group for group in groups.values() if len(group) > 1]
 
 
 def _as_numbers(values: pd.Series) -> pd.Series:
@@ -153,8 +219,8 @@ class DataPreprocessor(FeatureEngineeringBase):
     """
 
     # Class constants for thresholds
-    DESTRUCTIVE_OPERATION_THRESHOLD = 0.3  # Warn if >30% of data will be removed
-    HIGH_CARDINALITY_THRESHOLD = 0.95      # Threshold for high cardinality detection
+    DESTRUCTIVE_OPERATION_THRESHOLD = DESTRUCTIVE_SHARE  # Warn if >30% of data will be removed
+    HIGH_CARDINALITY_THRESHOLD = HIGH_CARDINALITY_RATIO  # Threshold for high cardinality detection
 
     def __init__(self, df: pd.DataFrame):
         """
@@ -197,6 +263,13 @@ class DataPreprocessor(FeatureEngineeringBase):
 
         self._operation_history.append(operation)
         logger.debug(f"Logged operation: {method_name}")
+
+    def _finish_and_log(self, df_result: pd.DataFrame, inplace: bool, shape_before: Tuple[int, int], method_name: str,
+                        parameters: Dict[str, Any], details: Optional[Dict[str, Any]] = None) -> Any:
+        """End a method that changes data like _finish(), and add changes to self.df to the history."""
+        if inplace:
+            self._log_operation(method_name, parameters, *shape_before, *df_result.shape, details)
+        return self._finish(df_result, inplace)
 
     def handle_missing_values(self, strategy: str = 'drop',
                                columns: Optional[List[str]] = None,
@@ -242,8 +315,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         if strategy not in valid_strategies:
             raise InvalidStrategyError(strategy, valid_strategies)
 
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -302,6 +374,7 @@ class DataPreprocessor(FeatureEngineeringBase):
 
         elif strategy == 'mode':
             for col in columns:
+                require_single_values(df_result[col], col)
                 mode_val = df_result[col].mode()
                 if len(mode_val) > 0:
                     if len(mode_val) > 1:
@@ -321,21 +394,11 @@ class DataPreprocessor(FeatureEngineeringBase):
             if len(numeric_cols) == 0:
                 logger.warning("No numeric columns found for interpolate strategy")
             else:
-                df_result[numeric_cols] = df_result[numeric_cols].interpolate(method=method or 'linear')
+                for col in numeric_cols:
+                    df_result[col] = _interpolate(df_result[col], method or 'linear')
 
-        if inplace:
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='handle_missing_values',
-                parameters={'strategy': strategy, 'columns': columns, 'fill_value': fill_value, 'method': method},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after
-            )
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish_and_log(df_result, inplace, shape_before, 'handle_missing_values',
+                                    {'strategy': strategy, 'columns': columns, 'fill_value': fill_value, 'method': method})
 
     def remove_duplicates(self, subset: Optional[List[str]] = None,
                           keep: str = 'first',
@@ -357,8 +420,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         if keep not in ['first', 'last', False]:
             raise ValueError("keep must be 'first', 'last', or False")
 
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -383,26 +445,14 @@ class DataPreprocessor(FeatureEngineeringBase):
         else:
             logger.info("No duplicate rows found")
 
-        if inplace:
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='remove_duplicates',
-                parameters={'subset': subset, 'keep': keep},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after,
-                additional_info={'rows_removed': rows_removed}
-            )
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish_and_log(df_result, inplace, shape_before, 'remove_duplicates',
+                                    {'subset': subset, 'keep': keep}, {'rows_removed': rows_removed})
 
     def handle_outliers(self, columns: List[str],
                         method: str = 'iqr',
                         action: str = 'remove',
-                        multiplier: float = 1.5,
-                        threshold: float = 3.0,
+                        multiplier: float = IQR_MULTIPLIER,
+                        threshold: float = ZSCORE_THRESHOLD,
                         replace_with: str = 'median',
                         inplace: bool = False) -> Union[pd.DataFrame, 'DataPreprocessor']:
         """
@@ -425,21 +475,19 @@ class DataPreprocessor(FeatureEngineeringBase):
         Raises:
             ValueError: If invalid method, action, or replace_with value
         """
-        if method not in ['iqr', 'zscore']:
-            raise InvalidMethodError(method, ['iqr', 'zscore'])
-        if action not in ['remove', 'cap', 'replace']:
-            raise InvalidMethodError(action, ['remove', 'cap', 'replace'])
+        if method not in OUTLIER_METHODS:
+            raise InvalidMethodError(method, OUTLIER_METHODS)
+        if action not in OUTLIER_ACTIONS:
+            raise InvalidMethodError(action, OUTLIER_ACTIONS)
         if replace_with not in ['median', 'mean', 'nan']:
             raise ValidationError(f"replace_with must be 'median', 'mean', or 'nan', got '{replace_with}'")
         if multiplier <= 0:
             raise ValueError("multiplier must be positive")
         if threshold <= 0:
             raise ValueError("threshold must be positive")
-        if not isinstance(columns, list):
-            raise TypeError("columns must be a list")
+        require_list('columns', columns)
 
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -465,12 +513,6 @@ class DataPreprocessor(FeatureEngineeringBase):
                     logger.info(f"No outliers detected in column '{col}'")
                     continue
                 outlier_mask = outlier_dict[col]
-                # Calculate bounds for capping
-                Q1 = df_result[col].quantile(0.25)
-                Q3 = df_result[col].quantile(0.75)
-                IQR = Q3 - Q1
-                lower_bound = Q1 - multiplier * IQR
-                upper_bound = Q3 + multiplier * IQR
 
             elif method == 'zscore':
                 outlier_dict = analyzer.detect_outliers_zscore([col], threshold=threshold)
@@ -500,18 +542,14 @@ class DataPreprocessor(FeatureEngineeringBase):
                 if pd.api.types.is_integer_dtype(df_result[col]):
                     df_result[col] = df_result[col].astype(float)
 
-                if method == 'iqr':
-                    df_result.loc[df_result[col] < lower_bound, col] = lower_bound
-                    df_result.loc[df_result[col] > upper_bound, col] = upper_bound
-                else:  # zscore method
-                    # Cap at mean ± threshold * std
-                    finite = df_result[col].mask(is_infinite(df_result[col]))
-                    mean_val, std_val = finite.mean(), finite.std()
-                    lower_cap = mean_val - threshold * std_val
-                    upper_cap = mean_val + threshold * std_val
-                    df_result.loc[df_result[col] < lower_cap, col] = lower_cap
-                    df_result.loc[df_result[col] > upper_cap, col] = upper_cap
-                    logger.info(f"Capped outliers in '{col}' using z-score method (threshold={threshold})")
+                values = df_result[col]
+                limits = iqr_limits(values, multiplier) if method == 'iqr' else zscore_limits(values, threshold)
+                low, high = limits.low, limits.high
+                if isinstance(values.dtype, np.dtype):
+                    low, high = values.dtype.type(low), values.dtype.type(high)  # float32 can't hold every float
+                df_result.loc[values < low, col] = low
+                df_result.loc[values > high, col] = high
+                logger.info(f"Capped outliers in '{col}' at [{low}, {high}]")
 
             elif action == 'replace':
                 # Replacement values (median/mean) are always float, and 'nan'
@@ -532,21 +570,9 @@ class DataPreprocessor(FeatureEngineeringBase):
         if action == 'remove' and rows_to_remove.any():
             df_result = df_result[~rows_to_remove]
 
-        if inplace:
-            df_result = df_result.reset_index(drop=True)
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='handle_outliers',
-                parameters={'columns': columns, 'method': method, 'action': action,
-                           'multiplier': multiplier, 'threshold': threshold, 'replace_with': replace_with},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after
-            )
-            self.df = df_result
-            return self
-        return df_result.reset_index(drop=True)
+        return self._finish_and_log(df_result.reset_index(drop=True), inplace, shape_before, 'handle_outliers',
+                                    {'columns': columns, 'method': method, 'action': action,
+                                     'multiplier': multiplier, 'threshold': threshold, 'replace_with': replace_with})
 
     def convert_dtypes(self, dtype_map: Dict[str, str], inplace: bool = False) -> Union[pd.DataFrame, 'DataPreprocessor']:
         """
@@ -568,8 +594,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         if not isinstance(dtype_map, dict):
             raise TypeError("dtype_map must be a dictionary")
 
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -590,20 +615,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         for col, values in converted.items():
             df_result[col] = values
 
-        # Fixed: Update self.df when inplace=True
-        if inplace:
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='convert_dtypes',
-                parameters={'dtype_map': dtype_map},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after
-            )
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish_and_log(df_result, inplace, shape_before, 'convert_dtypes', {'dtype_map': dtype_map})
 
     def clip_values(self, column: str, lower: Optional[float] = None,
                     upper: Optional[float] = None,
@@ -620,8 +632,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         Returns:
             DataFrame with clipped values
         """
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -641,20 +652,8 @@ class DataPreprocessor(FeatureEngineeringBase):
         df_result[column] = values.clip(lower=lower, upper=upper)
         logger.info(f"Clipped '{column}' to range [{lower}, {upper}]")
 
-        # Fixed: Update self.df when inplace=True
-        if inplace:
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='clip_values',
-                parameters={'column': column, 'lower': lower, 'upper': upper},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after
-            )
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish_and_log(df_result, inplace, shape_before, 'clip_values',
+                                    {'column': column, 'lower': lower, 'upper': upper})
 
     def remove_constant_columns(self, inplace: bool = False) -> Union[pd.DataFrame, 'DataPreprocessor']:
         """
@@ -666,8 +665,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         Returns:
             DataFrame without constant columns
         """
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -683,22 +681,10 @@ class DataPreprocessor(FeatureEngineeringBase):
             logger.info(f"Removing {len(constant_cols)} constant columns: {constant_cols}")
             df_result = df_result.drop(columns=constant_cols)
 
-        if inplace:
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='remove_constant_columns',
-                parameters={},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after,
-                additional_info={'columns_dropped': constant_cols}
-            )
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish_and_log(df_result, inplace, shape_before, 'remove_constant_columns',
+                                    {}, {'columns_dropped': constant_cols})
 
-    def remove_high_cardinality_columns(self, threshold: float = 0.95,
+    def remove_high_cardinality_columns(self, threshold: float = HIGH_CARDINALITY_RATIO,
                                          inplace: bool = False) -> Union[pd.DataFrame, 'DataPreprocessor']:
         """
         Remove columns with very high cardinality, such as identifiers.
@@ -718,8 +704,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         if not 0 < threshold <= 1:
             raise ValueError("threshold must be in range (0, 1]")
 
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -734,20 +719,8 @@ class DataPreprocessor(FeatureEngineeringBase):
             logger.info(f"Removing {len(high_card_cols)} high cardinality columns: {high_card_cols}")
             df_result = df_result.drop(columns=high_card_cols)
 
-        if inplace:
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='remove_high_cardinality_columns',
-                parameters={'threshold': threshold},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after,
-                additional_info={'columns_dropped': high_card_cols}
-            )
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish_and_log(df_result, inplace, shape_before, 'remove_high_cardinality_columns',
+                                    {'threshold': threshold}, {'columns_dropped': high_card_cols})
 
     def filter_rows(self, condition: Union[pd.Series, Callable],
                     inplace: bool = False) -> Union[pd.DataFrame, 'DataPreprocessor']:
@@ -761,8 +734,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         Returns:
             Filtered DataFrame
         """
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -782,20 +754,8 @@ class DataPreprocessor(FeatureEngineeringBase):
             logger.error(f"Error applying filter: {e}")
             raise
 
-        if inplace:
-            df_result = df_result.reset_index(drop=True)
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='filter_rows',
-                parameters={'condition': 'custom_condition'},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after
-            )
-            self.df = df_result
-            return self
-        return df_result.reset_index(drop=True)
+        return self._finish_and_log(df_result.reset_index(drop=True), inplace, shape_before, 'filter_rows',
+                                    {'condition': 'custom_condition'})
 
     def drop_columns(self, columns: List[str], inplace: bool = False) -> Union[pd.DataFrame, 'DataPreprocessor']:
         """
@@ -808,11 +768,9 @@ class DataPreprocessor(FeatureEngineeringBase):
         Returns:
             DataFrame without specified columns
         """
-        if not isinstance(columns, list):
-            raise TypeError("columns must be a list")
+        require_list('columns', columns)
 
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -822,20 +780,8 @@ class DataPreprocessor(FeatureEngineeringBase):
         if existing_cols:
             df_result = df_result.drop(columns=existing_cols)
 
-        if inplace:
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='drop_columns',
-                parameters={'columns': columns},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after,
-                additional_info={'columns_dropped': existing_cols}
-            )
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish_and_log(df_result, inplace, shape_before, 'drop_columns',
+                                    {'columns': columns}, {'columns_dropped': existing_cols})
 
     def rename_columns(self, rename_map: Dict[str, str], inplace: bool = False) -> Union[pd.DataFrame, 'DataPreprocessor']:
         """
@@ -854,31 +800,18 @@ class DataPreprocessor(FeatureEngineeringBase):
         if not isinstance(rename_map, dict):
             raise TypeError("rename_map must be a dictionary")
 
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
         validate_columns(df_result, list(rename_map))  # warns about unknown names
         new_names = pd.Index([rename_map.get(col, col) for col in df_result.columns])
         repeated = list(new_names[new_names.duplicated()].unique())
-        if repeated and df_result.columns.is_unique:
+        if repeated:
             raise ValidationError(f"Renaming would give several columns the same name: {repeated}")
         df_result = df_result.rename(columns=rename_map)
 
-        if inplace:
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='rename_columns',
-                parameters={'rename_map': rename_map},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after
-            )
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish_and_log(df_result, inplace, shape_before, 'rename_columns', {'rename_map': rename_map})
 
     def reorder_columns(self, column_order: List[str], inplace: bool = False) -> Union[pd.DataFrame, 'DataPreprocessor']:
         """
@@ -894,8 +827,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         if not isinstance(column_order, list):
             raise TypeError("column_order must be a list")
 
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -907,19 +839,7 @@ class DataPreprocessor(FeatureEngineeringBase):
 
         df_result = df_result[final_order]
 
-        if inplace:
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='reorder_columns',
-                parameters={'column_order': column_order},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after
-            )
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish_and_log(df_result, inplace, shape_before, 'reorder_columns', {'column_order': column_order})
 
     def apply_custom_function(self, column: str, func: Callable,
                                new_column: Optional[str] = None,
@@ -942,8 +862,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         if not callable(func):
             raise TypeError("func must be callable")
 
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -959,21 +878,8 @@ class DataPreprocessor(FeatureEngineeringBase):
             logger.error(f"Error applying function to column '{column}': {e}")
             raise
 
-        # Fixed: Update self.df when inplace=True
-        if inplace:
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='apply_custom_function',
-                parameters={'column': column, 'func': getattr(func, '__name__', repr(func)),
-                           'new_column': new_column},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after
-            )
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish_and_log(df_result, inplace, shape_before, 'apply_custom_function',
+                                    {'column': column, 'func': getattr(func, '__name__', repr(func)), 'new_column': new_column})
 
     def reset_index_clean(self, inplace: bool = False) -> Union[pd.DataFrame, 'DataPreprocessor']:
         """
@@ -985,26 +891,13 @@ class DataPreprocessor(FeatureEngineeringBase):
         Returns:
             DataFrame with reset index
         """
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
         df_result = df_result.reset_index(drop=True)
 
-        if inplace:
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='reset_index_clean',
-                parameters={},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after
-            )
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish_and_log(df_result, inplace, shape_before, 'reset_index_clean', {})
 
     def sample_data(self, n: Optional[int] = None, frac: Optional[float] = None,
                     random_state: Optional[int] = None,
@@ -1033,8 +926,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         if frac is not None and not 0 < frac <= 1:
             raise ValueError("frac must be in range (0, 1]")
 
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -1046,20 +938,8 @@ class DataPreprocessor(FeatureEngineeringBase):
         df_result = df_result.sample(n=n, frac=frac, random_state=random_state)
         logger.info(f"Sampled {len(df_result)} rows from DataFrame")
 
-        if inplace:
-            df_result = df_result.reset_index(drop=True)
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='sample_data',
-                parameters={'n': n, 'frac': frac, 'random_state': random_state},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after
-            )
-            self.df = df_result
-            return self
-        return df_result.reset_index(drop=True)
+        return self._finish_and_log(df_result.reset_index(drop=True), inplace, shape_before, 'sample_data',
+                                    {'n': n, 'frac': frac, 'random_state': random_state})
 
     # ==================== String/Text Preprocessing ====================
 
@@ -1092,28 +972,23 @@ class DataPreprocessor(FeatureEngineeringBase):
         Example:
             >>> preprocessor.clean_string_columns(['name', 'city'], ['strip', 'lower'])
         """
-        if not isinstance(columns, list):
-            raise TypeError("columns must be a list")
+        require_list('columns', columns)
         if operations is None:
             operations = ['strip', 'lower']
         if not isinstance(operations, list):
             raise TypeError("operations must be a list")
 
-        valid_ops = ['strip', 'lower', 'upper', 'title',
-                     'remove_punctuation', 'remove_digits', 'remove_extra_spaces']
-        invalid_ops = [op for op in operations if op not in valid_ops]
+        invalid_ops = [op for op in operations if op not in TEXT_OPERATIONS]
         if invalid_ops:
-            raise InvalidMethodError(f"Invalid operations: {invalid_ops}", valid_ops)
+            raise InvalidMethodError(f"Invalid operations: {invalid_ops}", TEXT_OPERATIONS)
 
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
         # Validate columns are string type
-        columns = get_string_columns(df_result, columns)
+        columns = _text_columns(df_result, columns)
         if not columns:
-            logger.warning("No valid string columns to process")
             return df_result if not inplace else self
 
         for col in columns:
@@ -1141,19 +1016,8 @@ class DataPreprocessor(FeatureEngineeringBase):
             df_result[col] = _with_text(df_result[col], text)
             logger.info(f"Applied {len(operations)} string operations to column '{col}'")
 
-        if inplace:
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='clean_string_columns',
-                parameters={'columns': columns, 'operations': operations},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after
-            )
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish_and_log(df_result, inplace, shape_before, 'clean_string_columns',
+                                    {'columns': columns, 'operations': operations})
 
     def handle_whitespace_variants(self, columns: List[str],
                                     inplace: bool = False) -> Union[pd.DataFrame, 'DataPreprocessor']:
@@ -1173,18 +1037,15 @@ class DataPreprocessor(FeatureEngineeringBase):
         Example:
             >>> preprocessor.handle_whitespace_variants(['city', 'category'])
         """
-        if not isinstance(columns, list):
-            raise TypeError("columns must be a list")
+        require_list('columns', columns)
 
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
         # Validate columns are string type
-        columns = get_string_columns(df_result, columns)
+        columns = _text_columns(df_result, columns)
         if not columns:
-            logger.warning("No valid string columns to process")
             return df_result if not inplace else self
 
         for col in columns:
@@ -1199,19 +1060,7 @@ class DataPreprocessor(FeatureEngineeringBase):
             if before_unique != after_unique:
                 logger.info(f"Standardized '{col}': {before_unique} -> {after_unique} unique values")
 
-        if inplace:
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='handle_whitespace_variants',
-                parameters={'columns': columns},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after
-            )
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish_and_log(df_result, inplace, shape_before, 'handle_whitespace_variants', {'columns': columns})
 
     def extract_string_length(self, columns: List[str],
                               suffix: str = '_length',
@@ -1231,18 +1080,15 @@ class DataPreprocessor(FeatureEngineeringBase):
             >>> preprocessor.extract_string_length(['name', 'description'])
             # Creates 'name_length' and 'description_length' columns
         """
-        if not isinstance(columns, list):
-            raise TypeError("columns must be a list")
+        require_list('columns', columns)
 
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
         # Validate columns are string type
-        columns = get_string_columns(df_result, columns)
+        columns = _text_columns(df_result, columns)
         if not columns:
-            logger.warning("No valid string columns to process")
             return df_result if not inplace else self
 
         for col in columns:
@@ -1251,19 +1097,8 @@ class DataPreprocessor(FeatureEngineeringBase):
             df_result[new_col] = _lengths(df_result[col]).array  # by position, as index labels can repeat
             logger.info(f"Created length feature '{new_col}'")
 
-        if inplace:
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='extract_string_length',
-                parameters={'columns': columns, 'suffix': suffix},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after
-            )
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish_and_log(df_result, inplace, shape_before, 'extract_string_length',
+                                    {'columns': columns, 'suffix': suffix})
 
     # ==================== Data Validation Methods ====================
 
@@ -1279,6 +1114,10 @@ class DataPreprocessor(FeatureEngineeringBase):
                 - constant_columns: Columns with single value
                 - high_cardinality_columns: Columns with >95% unique values, except decimal numbers
                 - infinite_values: Columns with inf/-inf values
+                - placeholder_values: Values that often stand for a missing one, such as
+                  -999 far from the other numbers or 'N/A', with how often they occur
+                - numbers_as_text: Text columns that only hold numbers
+                - similar_categories: Categories that differ only in case or spaces
                 - issues_found: List of detected issues
 
         Example:
@@ -1292,6 +1131,9 @@ class DataPreprocessor(FeatureEngineeringBase):
             'constant_columns': [],
             'high_cardinality_columns': [],
             'infinite_values': {},
+            'placeholder_values': {},
+            'numbers_as_text': [],
+            'similar_categories': {},
             'issues_found': []
         }
 
@@ -1348,6 +1190,27 @@ class DataPreprocessor(FeatureEngineeringBase):
                 f"{len(validation['infinite_values'])} columns have infinite values"
             )
 
+        for col in numeric_cols:
+            found = _placeholder_numbers(self.df[col])
+            if found:
+                validation['placeholder_values'][col] = found
+        for col in get_string_columns(self.df):
+            text = pd.Series([value for value in self.df[col].dropna().astype(object) if isinstance(value, str)],
+                             dtype=object)
+            is_placeholder = text.str.strip().str.lower().isin(PLACEHOLDER_TEXT)
+            if is_placeholder.any():
+                validation['placeholder_values'][col] = text[is_placeholder].value_counts().to_dict()
+            if len(text) == self.df[col].notna().sum() and _are_numbers(text[~is_placeholder]):
+                validation['numbers_as_text'].append(col)
+            similar = _similar_categories(text[~is_placeholder])
+            if similar:
+                validation['similar_categories'][col] = similar
+        for key, issue in [('placeholder_values', "have values that may be placeholders for missing ones"),
+                           ('numbers_as_text', "hold numbers as text"),
+                           ('similar_categories', "have categories that differ only in case or spaces")]:
+            if validation[key]:
+                validation['issues_found'].append(f"{len(validation[key])} columns {issue}")
+
         if not validation['issues_found']:
             validation['issues_found'].append("No major data quality issues detected")
 
@@ -1371,8 +1234,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         if columns is None:
             columns = get_numeric_columns(self.df)
         else:
-            if not isinstance(columns, list):
-                raise TypeError("columns must be a list")
+            require_list('columns', columns)
             # Validate columns are numeric
             columns = validate_numeric_columns(self.df, columns)
 
@@ -1390,7 +1252,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         return infinite_counts
 
     def create_missing_indicators(self, columns: List[str],
-                                   suffix: str = '_was_missing',
+                                   suffix: str = MISSING_INDICATOR_SUFFIX,
                                    inplace: bool = False) -> Union[pd.DataFrame, 'DataPreprocessor']:
         """
         Create binary indicator columns for missing values.
@@ -1407,11 +1269,9 @@ class DataPreprocessor(FeatureEngineeringBase):
             >>> preprocessor.create_missing_indicators(['age', 'income'])
             # Creates 'age_was_missing' and 'income_was_missing' columns
         """
-        if not isinstance(columns, list):
-            raise TypeError("columns must be a list")
+        require_list('columns', columns)
 
-        # Capture shape before operation
-        rows_before, cols_before = self.df.shape
+        shape_before = self.df.shape
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -1424,7 +1284,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         for col in columns:
 
             new_col = f"{col}{suffix}"
-            df_result[new_col] = df_result[col].isnull().astype(int)
+            df_result[new_col] = missing_indicator(df_result[col])
 
             missing_count = df_result[new_col].sum()
             if missing_count > 0:
@@ -1432,19 +1292,8 @@ class DataPreprocessor(FeatureEngineeringBase):
             else:
                 logger.info(f"Created indicator '{new_col}' (no missing values)")
 
-        if inplace:
-            rows_after, cols_after = df_result.shape
-            self._log_operation(
-                method_name='create_missing_indicators',
-                parameters={'columns': columns, 'suffix': suffix},
-                rows_before=rows_before,
-                cols_before=cols_before,
-                rows_after=rows_after,
-                cols_after=cols_after
-            )
-            self.df = df_result
-            return self
-        return df_result
+        return self._finish_and_log(df_result, inplace, shape_before, 'create_missing_indicators',
+                                    {'columns': columns, 'suffix': suffix})
 
     # ==================== Operation History & Summary ====================
 
@@ -1480,9 +1329,9 @@ class DataPreprocessor(FeatureEngineeringBase):
         lines = []
 
         # Header
-        lines.append("=" * 80)
+        lines.append("=" * REPORT_WIDTH)
         lines.append("                      PREPROCESSING PIPELINE SUMMARY")
-        lines.append("=" * 80)
+        lines.append("=" * REPORT_WIDTH)
         lines.append("")
 
         # Overview section
@@ -1506,7 +1355,7 @@ class DataPreprocessor(FeatureEngineeringBase):
             lines.append("  Data Changed:   No net change in shape")
 
         lines.append("")
-        lines.append("-" * 80)
+        lines.append("-" * REPORT_WIDTH)
         lines.append("")
 
         # Timeline section
@@ -1581,7 +1430,7 @@ class DataPreprocessor(FeatureEngineeringBase):
             lines.append(f"     {cont_char}")
 
         lines.append("")
-        lines.append("=" * 80)
+        lines.append("=" * REPORT_WIDTH)
 
         return "\n".join(lines)
 

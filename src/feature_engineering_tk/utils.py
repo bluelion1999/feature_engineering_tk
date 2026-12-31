@@ -351,6 +351,12 @@ def _check_versions() -> None:
                        f"{'.'.join(map(str, NEXT_PANDAS))} or later. Until you upgrade, pip keeps installing 3.x")
 
 
+def is_identifier(values: pd.Series) -> bool:
+    """Return whether so many of a column's known values differ that it looks like an identifier."""
+    distinct, known = values.nunique(), values.count()
+    return bool(distinct > ID_MIN_DISTINCT and distinct / known > ID_DISTINCT_RATIO)
+
+
 def warn_about_4_0(change: str, stacklevel: int = 3) -> None:
     """
     Warn the caller of a public function about something that version 4.0 changes.

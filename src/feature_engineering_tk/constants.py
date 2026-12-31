@@ -18,6 +18,7 @@ POWER = 0.8  # Chance to find an effect of the size that detectable_effect() ret
 PAIR_METHODS = ['tukey', 'games_howell', 'dunn']
 RANGE_POINTS = 8  # Critical values computed exactly before the others are interpolated
 MAX_COMPARED_GROUPS = 20  # More have over 190 pairs, which is slow and hard to read
+SUMMARY_VALUES = 1000  # How many values of a numeric column summarize_dataset() keeps
 MAX_COUNTED_VALUES = 10  # Numbers with at most this many different values are compared like categories
 MIN_MISSING_ROWS = 5  # Fewer missing values can't show a pattern
 MAX_EXACT_ROWS = 1000  # Exact Kolmogorov-Smirnov p-values are slow for more rows, and no better

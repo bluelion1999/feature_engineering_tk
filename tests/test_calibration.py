@@ -13,7 +13,14 @@ import pytest
 from scipy import stats
 from sklearn.linear_model import LinearRegression
 
-from feature_engineering_tk import DataAnalyzer, FeaturePipeline, TargetAnalyzer, compare_datasets, statistical_utils
+from feature_engineering_tk import (
+    DataAnalyzer,
+    FeaturePipeline,
+    TargetAnalyzer,
+    compare_datasets,
+    statistical_utils,
+    summarize_dataset,
+)
 from feature_engineering_tk.target_analyzer.suggested_pipeline import keep_helpful
 
 
@@ -299,3 +306,11 @@ def test_suggested_steps_that_cannot_help_are_left_out(task):
         y = X['a'].fillna(0) + rng.normal(size=200)
         kept += len(keep_helpful(specs, X, y > 0 if task == 'classification' else y, task, folds=5))
     assert kept / (25 * len(specs)) <= 0.05
+
+
+@pytest.mark.parametrize('new_rows', [500, 20_000])
+def test_same_data_is_rarely_called_different_from_a_summary(new_rows):
+    rng = np.random.default_rng(0)
+    old, new = (pd.DataFrame(rng.normal(size=(rows, 800)).round(3)) for rows in (20_000, new_rows))
+    pvalues = compare_datasets(summarize_dataset(old), new).table['pvalue']
+    assert 0.025 <= (pvalues < 0.05).mean() <= 0.07

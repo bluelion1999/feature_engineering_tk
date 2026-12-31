@@ -33,7 +33,6 @@ features = create_time_features(df, time='date', group='store', lags=[1, 7], win
 | Extras | What it does | Size |
 |---|---|---|
 | Check suggestions | Keep a suggested step only if it helps a simple model in cross-validation | M |
-| Watch new data | A pipeline stores a summary of its training data, so `compare_datasets()` works without the original | M |
 
 **Main risk:** time features leak easily. Tests must show that changing a later row never changes an earlier one.
 

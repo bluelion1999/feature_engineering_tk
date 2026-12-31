@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Column groups:** `'numeric'`, `'text'`, `'datetime'` or `'all'` instead of a list of columns.
 - **`clean_text` step:** the operations of `clean_string_columns()`, for new data too.
 - **Cyclical dates:** `create_datetime_features(cyclical=True)` and the `datetime` step give a sine and a cosine, so that December is next to January.
-- **`transformers.Scale`, `Log` and `Sqrt`:** these operations as scikit-learn transformers, for use in any scikit-learn pipeline. `FeatureEngineer` and `FeaturePipeline` use the same class.
+- **`transformers.Impute`, `Scale`, `Log` and `Sqrt`:** these operations as scikit-learn transformers, for use in any scikit-learn pipeline. `FeatureEngineer` and `FeaturePipeline` use the same class.
 - **More data quality checks:** `validate_data_quality()` also reports placeholders such as -999 or `N/A`, numbers stored as text, and categories that differ only in case or spaces.
 - A [roadmap](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/roadmap.md) for 3.3 to 4.0.
 
@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `handle_outliers(method='iqr', action='cap')` crashed on `float32` columns with pandas 3. Capped `float32` columns now stay `float32` with every version of pandas.
 - `handle_missing_values(strategy='interpolate')` crashed on nullable columns with pandas 1.5.
 - `create_sqrt_transform()` was only correct to about three digits for `int8` and `uint8` columns.
+- `handle_missing_values()` with `'mean'` filled every gap with infinity if a column had one infinite value. It now raises `InfiniteValuesError`, also for `'median'`.
+- `handle_missing_values()` crashed when filling a nullable column of whole numbers with a fraction, and for the median or mode of sparse columns.
 - `scale_features()` crashed on sparse columns.
 - With pandas 1.5, `calculate_vif()`, reports and `convert_dtypes()` to `float` crashed on sparse columns.
 
@@ -36,7 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sparse columns give a warning, because many methods don't support them.
 - `scale_features()`, `create_log_transform()` and `create_sqrt_transform()` raise `ValidationError` for a column without values, instead of returning missing values.
 - `create_log_transform()` and `create_sqrt_transform()` raise `InfiniteValuesError` for infinite values, and an error for complex numbers. A column with negative values is still skipped by `create_sqrt_transform()`.
-- The `scale`, `log` and `sqrt` steps keep `float32`, like the `FeatureEngineer` methods. Both turn `float16` into `float32`. All other types become `float64`, including nullable and sparse ones.
+- `handle_missing_values()` warns about columns without values, which it can't fill, and about numbers filled into text or the reverse. Columns of objects stay objects when filled, with every version of pandas.
+- The `impute` step raises `ValidationError` if `fill_value` is a number and the column holds text.
+- The `impute`, `scale`, `log` and `sqrt` steps keep `float32`, like the `FeatureEngineer` methods. Both turn `float16` into `float32`. All other types become `float64`, including nullable and sparse ones.
 - `DataTypeError` is also a `TypeError`.
 - **Python 3.9 or later is required.** On Python 3.8, pip keeps installing 3.2.1.
 - Python 3.13 is supported, and CI also tests the oldest supported libraries.

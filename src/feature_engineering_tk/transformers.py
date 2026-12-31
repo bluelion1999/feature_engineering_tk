@@ -7,22 +7,44 @@ and in FeaturePipeline. FeatureEngineer uses the same classes.
 
 import logging
 from collections import Counter
+from numbers import Number
 from typing import Any, Dict, List, NamedTuple, Optional, Union
 
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 
-from ._columns import common_float_dtype, is_date, require_floats
+from ._columns import (
+    common_float_dtype,
+    holds_text,
+    is_category,
+    is_date,
+    is_float,
+    is_integer,
+    is_numeric,
+    is_object,
+    require_floats,
+    to_dense,
+    with_fractions,
+)
 from ._operations import SCALERS, log_offset
 from .exceptions import (
     ColumnNotFoundError,
+    DataTypeError,
     EmptyDataFrameError,
     InvalidMethodError,
+    InvalidStrategyError,
     TransformerNotFittedError,
     ValidationError,
 )
-from .utils import get_numeric_columns, get_string_columns, require_finite, require_list, require_unique_names
+from .utils import (
+    get_numeric_columns,
+    get_string_columns,
+    require_finite,
+    require_list,
+    require_single_values,
+    require_unique_names,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -241,6 +263,112 @@ class Operation(DataFrameTransformer):
         check_columns(self.columns)
         require_columns(X, self.columns)
         return list(self.columns)
+
+
+def is_number(value: Any) -> bool:
+    """Check whether a single value is a number, or True or False."""
+    return isinstance(value, (Number, np.bool_))
+
+
+def compute_fill_value(values: pd.Series, column: str, strategy: str) -> Any:
+    """Return the 'mean', 'median' or 'mode' of a column, to fill its missing values with."""
+    if strategy != 'mode':
+        return getattr(known_floats(pd.DataFrame({column: values}), column), strategy)()
+    require_single_values(values, column)
+    modes = to_dense(values).mode()
+    if len(modes) > 1:
+        logger.warning(f"Column '{column}' has {len(modes)} modes. Using first mode: {modes.iloc[0]}")
+    return modes.iloc[0]
+
+
+def fill_missing(values: pd.Series, value: Any) -> pd.Series:
+    """Return a column with missing values replaced. Its type only changes if it can't hold the value."""
+    missing = values.isna()
+    if not missing.any():
+        return values
+    values = to_dense(values)
+    if is_category(values):
+        if value not in values.cat.categories:
+            values = values.cat.add_categories([value])
+    elif is_integer(values) and is_number(value) and value % 1 != 0:
+        values = with_fractions(values)
+    if is_object(values):  # fillna() would guess a new type in some versions of pandas
+        values = values.copy()
+        values[missing] = value
+        return values
+    return values.fillna(value)
+
+
+class Impute(Operation):
+    """
+    Fill missing values.
+
+    Columns of numbers become floats, so that new data always has the same type.
+
+    Args:
+        columns: The columns to fill, or a group such as 'numeric'
+        strategy: 'median', 'mean', 'mode' (the most common value) or 'fill_value'
+        fill_value: The value to use with strategy='fill_value'
+
+    Attributes:
+        values_: What each column is filled with
+
+    Example:
+        >>> impute = Impute(['age'], strategy='mean').fit(X_train)
+        >>> X_new = impute.transform(X_new)
+    """
+
+    def __init__(self, columns: Union[str, List[str]], strategy: str = 'median', fill_value: Any = None):
+        super().__init__(columns)
+        self.strategy = strategy
+        self.fill_value = fill_value
+
+    def _check_options(self) -> None:
+        check_choice(self.strategy, ['mean', 'median', 'mode', 'fill_value'], InvalidStrategyError)
+        if self.strategy == 'fill_value' and pd.isna(self.fill_value):
+            raise ValidationError("strategy='fill_value' needs a fill_value")
+
+    def _fit_columns(self, X, columns):
+        values, dtypes = {}, {}
+        for column in columns:
+            values[column] = self._value(X, column)
+            if is_numeric(X[column]) or self.strategy in ('mean', 'median'):
+                dtypes[column] = common_float_dtype(X[[column]])
+            else:
+                dtypes[column] = self._filled_dtype(X[column], values[column])
+        self.values_, self.dtypes_ = values, dtypes
+
+    def _value(self, X: pd.DataFrame, column: str) -> Any:
+        if self.strategy != 'fill_value':
+            require_values(X, column)
+            return compute_fill_value(X[column], column, self.strategy)
+        if is_numeric(X[column]) and not is_number(self.fill_value):
+            raise ValidationError(f"fill_value {self.fill_value!r} is not a number, but column '{column}' is numeric")
+        if holds_text(X[column]) and is_number(self.fill_value):
+            raise ValidationError(f"fill_value {self.fill_value!r} is a number, but column '{column}' holds text")
+        return self.fill_value
+
+    @staticmethod
+    def _filled_dtype(values: pd.Series, value: Any) -> Any:
+        filled = fill_missing(values, value)
+        if is_category(filled) and value not in filled.cat.categories:
+            filled = filled.cat.add_categories([value])  # nothing was missing in training
+        return filled.dtype
+
+    def _changes(self, X):
+        replaced = {}
+        for column, value in self.values_.items():
+            dtype = self.dtypes_[column]
+            if is_float(dtype):
+                replaced[column] = require_floats(X[column]).fillna(float(value)).astype(dtype)
+            elif X[column].isna().all():
+                # An all-missing column has lost its training dtype
+                replaced[column] = pd.Series([value] * len(X), index=X.index, dtype=dtype)
+            elif is_numeric(X[column]) and not is_number(value):
+                raise DataTypeError(column, 'the same type as in training', str(X[column].dtype))
+            else:
+                replaced[column] = fill_missing(X[column], value)
+        return Changes(replaced=replaced)
 
 
 class Scale(Operation):

@@ -11,6 +11,7 @@ from sklearn.pipeline import make_pipeline
 
 from feature_engineering_tk import (
     ColumnNotFoundError,
+    DataPreprocessor,
     DataTypeError,
     EmptyDataFrameError,
     FeatureEngineer,
@@ -20,7 +21,7 @@ from feature_engineering_tk import (
     TransformerNotFittedError,
     ValidationError,
 )
-from feature_engineering_tk.transformers import Log, Scale, Sqrt
+from feature_engineering_tk.transformers import Impute, Log, Scale, Sqrt
 
 
 @pytest.fixture
@@ -247,3 +248,92 @@ def test_an_error_leaves_the_feature_engineer_unchanged(name):
     with pytest.raises(InfiniteValuesError, match="'b'"):
         getattr(engineer, f'create_{name}_transform')(['a', 'b'], inplace=True)
     assert engineer.df.columns.tolist() == ['a', 'b']
+
+
+def fill_interactively(df, strategy, **options):
+    return DataPreprocessor(df).handle_missing_values(strategy, columns=['a'], **options)
+
+
+def fill_in_pipeline(df, strategy, **options):
+    return FeaturePipeline([('impute', ['a'], {'strategy': strategy, **options})]).fit_transform(df)
+
+
+@pytest.mark.parametrize('run', [fill_interactively, fill_in_pipeline])
+class TestImpute:
+    @pytest.mark.parametrize('strategy, expected', [('mean', 2.5), ('median', 2), ('mode', 2)])
+    @pytest.mark.parametrize('dtype', ['float64', 'float32', 'Int64', 'Float32', 'Sparse[float64]'])
+    def test_numbers(self, run, strategy, expected, dtype):
+        values = [1, None, 2, 2, 5]
+        df = pd.DataFrame({'a': pd.Series(values, dtype='float64' if dtype != 'Int64' else 'Int64').astype(dtype)})
+        result = run(df, strategy)['a']
+        assert result.tolist() == [1, expected, 2, 2, 5]
+        assert (result.dtype == 'float32') == (dtype == 'float32')
+
+    @pytest.mark.parametrize('strategy', ['mean', 'median'])
+    def test_infinite_and_complex_values_are_an_error(self, run, strategy):
+        """One infinite value used to make every filled value infinite."""
+        with pytest.raises(InfiniteValuesError, match="'a'"):
+            run(pd.DataFrame({'a': [1, np.nan, np.inf]}), strategy)
+        with pytest.raises(DataTypeError, match="'a'"):
+            run(pd.DataFrame({'a': [1j, np.nan, 2]}), strategy)
+
+    def test_a_fraction_fits_in_a_column_of_whole_numbers(self, run):
+        df = pd.DataFrame({'a': pd.array([1, None], dtype='Int64')})
+        assert run(df, 'fill_value', fill_value=1.5)['a'].tolist() == [1, 1.5]
+
+    def test_lists_have_no_most_common_value(self, run):
+        with pytest.raises(DataTypeError, match='explode'):
+            run(pd.DataFrame({'a': [[1], [1], None]}), 'mode')
+
+    def test_the_input_is_not_changed(self, run):
+        df = pd.DataFrame({'a': [1.0, np.nan], 'b': [np.nan, 'x']})
+        before = df.copy()
+        result = run(df, 'mean')
+        assert result['b'].isna().tolist() == [True, False]
+        pd.testing.assert_frame_equal(df, before)
+
+
+def test_impute_alone_learns_values_from_training():
+    impute = Impute(['a', 'c'], strategy='mode').fit(pd.DataFrame({'a': [1, 1, 5], 'c': ['x', 'y', 'y']}))
+    assert impute.values_ == {'a': 1, 'c': 'y'}
+    result = impute.transform(pd.DataFrame({'a': [None, 7], 'c': [None, 'z']}))
+    assert result['a'].tolist() == [1, 7] and result['c'].tolist() == ['y', 'z']
+    with pytest.raises(ValidationError, match="'a' has no values"):
+        Impute(['a']).fit(pd.DataFrame({'a': [np.nan]}))
+    with pytest.raises(ValidationError, match='fill_value'):
+        Impute(['a'], strategy='fill_value').fit(pd.DataFrame({'a': [1]}))
+    with pytest.raises(ValidationError, match="'c' holds text"):
+        Impute(['c'], strategy='fill_value', fill_value=0).fit(pd.DataFrame({'c': ['x', None]}))
+
+
+class TestHandleMissingValues:
+    def test_whole_numbers_stay_whole(self):
+        df = pd.DataFrame({'full': [1, 2, 4], 'gap': pd.array([1, None, 3], dtype='Int8')})
+        result = DataPreprocessor(df).handle_missing_values('median')
+        assert result.dtypes.astype(str).tolist() == ['int64', 'Int8']
+        large = pd.DataFrame({'id': pd.array([2**53 + 1, 2**53 + 1, None], dtype='Int64')})
+        assert DataPreprocessor(large).handle_missing_values('mode')['id'].tolist() == [2**53 + 1] * 3
+
+    @pytest.mark.parametrize('strategy', ['mean', 'median', 'mode'])
+    def test_a_column_without_values_is_flagged(self, strategy, caplog):
+        """One empty column shouldn't stop the others from being filled."""
+        df = pd.DataFrame({'empty': [np.nan, np.nan], 'a': [1.0, np.nan]})
+        result = DataPreprocessor(df).handle_missing_values(strategy)
+        assert result['a'].tolist() == [1, 1] and result['empty'].isna().all()
+        assert "'empty' has no values" in caplog.text
+
+    def test_infinite_values_only_matter_where_something_is_filled(self):
+        df = pd.DataFrame({'full': [1.0, np.inf], 'a': [1.0, np.nan]})
+        assert DataPreprocessor(df).handle_missing_values('mean')['a'].tolist() == [1, 1]
+
+    @pytest.mark.parametrize('values, value', [([1.0, None], 'none'), (['x', None], 0)])
+    def test_mixing_types_is_flagged(self, values, value, caplog):
+        result = DataPreprocessor(pd.DataFrame({'a': values})).handle_missing_values('fill_value', fill_value=value)
+        assert result['a'].tolist() == [values[0], value]
+        assert "'a'" in caplog.text and 'mix' in caplog.text
+
+    def test_an_error_leaves_the_data_unchanged(self):
+        preprocessor = DataPreprocessor(pd.DataFrame({'a': [1.0, np.nan], 'b': [np.inf, np.nan]}))
+        with pytest.raises(InfiniteValuesError, match="'b'"):
+            preprocessor.handle_missing_values('mean', inplace=True)
+        assert preprocessor.df['a'].isna().sum() == 1

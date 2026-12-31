@@ -195,6 +195,11 @@ def without_infinite(df: pd.DataFrame, columns: List[Any]) -> pd.DataFrame:
     return df[~infinite] if infinite.any() else df
 
 
+def holds_text(values: pd.Series) -> bool:
+    """Check whether the known values of a column are text. Unlike is_text(), this looks at the values."""
+    return not is_category(values) and pd.api.types.infer_dtype(values, skipna=True) == 'string'
+
+
 # Conversions
 
 def to_dense(values: pd.Series) -> pd.Series:

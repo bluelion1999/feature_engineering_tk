@@ -36,7 +36,7 @@ Measured with `python -m benchmarks.roadmap_evidence`, on made-up data where the
 
 | Foundation | What it does | Size |
 |---|---|---|
-| Steps as scikit-learn transformers | One class per operation, used by the pipeline, `FeatureEngineer` and `DataPreprocessor`. Scaling, log and square root are done | L |
+| Steps as scikit-learn transformers | One class per operation, used by the pipeline, `FeatureEngineer` and `DataPreprocessor`. Filling missing values, scaling, log and square root are done | L |
 
 The core features are built and in the [changelog](../CHANGELOG.md): the `select` and `clean_text` steps, column groups, tuning of single options, cyclical dates and more data quality checks.
 

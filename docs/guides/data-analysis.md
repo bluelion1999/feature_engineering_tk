@@ -108,6 +108,24 @@ With 500,000 rows, a shift of 0.01 standard deviations is highly significant, bu
 
 `stable` doesn't prove that nothing changed. With few rows, only large changes can be found.
 
+### Without the training data
+
+`summarize_dataset()` keeps what is needed to compare new data later, usually in less than 100 KB. Save it next to the model:
+
+```python
+import joblib
+from feature_engineering_tk import summarize_dataset
+
+joblib.dump(summarize_dataset(train), 'training_data.joblib')
+
+summary = joblib.load('training_data.joblib')
+print(compare_datasets(summary, new).changed)
+```
+
+With more than 1,000 rows, effect sizes of numbers can differ from a comparison with the data itself by about 0.001.
+
+The summary contains values from your data: up to 1,000 numbers per column, and every different text with its number of rows. Text columns that look like an identifier, such as names or email addresses, are left out. Drop other sensitive columns first.
+
 ## Plots
 
 Plot methods return a matplotlib `Figure`, or `None` when there is nothing to plot. Pass `show=False` to save a figure without displaying it.

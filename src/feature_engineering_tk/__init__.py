@@ -7,7 +7,7 @@ statistical analysis, and model recommendations.
 
 from . import statistical_utils, transformers
 from .base import FeatureEngineeringBase
-from .comparison import compare_datasets, find_overlap
+from .comparison import compare_datasets, find_overlap, summarize_dataset
 from .data_analysis import DataAnalyzer, quick_analysis
 from .exceptions import (
     ColumnNotFoundError,
@@ -47,6 +47,7 @@ __all__ = [
     'quick_analysis',
     'compare_datasets',
     'find_overlap',
+    'summarize_dataset',
     'create_time_features',
     'select_features_auto',
     # Exceptions

@@ -3,6 +3,7 @@
 from dataclasses import dataclass, fields
 from typing import Any, Dict, List, Optional
 
+import numpy as np
 import pandas as pd
 
 from .utils import to_json_types
@@ -127,6 +128,66 @@ class DatasetComparison(Result):
         lines += [f"{name}: {columns}" for name, columns in [
             ('Missing columns', self.missing_columns), ('Added columns', self.added_columns)] if columns]
         return '\n\n'.join(lines)
+
+
+@dataclass(frozen=True, eq=False)
+class ColumnSummary:
+    """
+    What compare_datasets() needs to know about a column.
+
+    Attributes:
+        kind: 'numbers', 'dates', 'durations', 'categories', or 'nothing' without known values
+        missing: Rows without a value
+        known: Rows with a value
+        counts: Rows of each value, for categories and for numbers with few different values
+        values: Sorted numbers, evenly spread over the rows. None if there are counts
+        identifier: Whether nothing is kept because almost every value is different
+    """
+
+    kind: str
+    missing: int
+    known: int
+    counts: Optional[pd.Series] = None
+    values: Optional[np.ndarray] = None
+    identifier: bool = False
+
+
+@dataclass(frozen=True, eq=False)
+class DatasetSummary(Result):
+    """
+    A small description of a dataset, to compare new data with once the dataset is gone.
+
+    Attributes:
+        rows: Rows in the dataset
+        columns: A ColumnSummary for each column
+    """
+
+    rows: int
+    columns: Dict[str, ColumnSummary]
+
+    def to_frame(self) -> pd.DataFrame:
+        """
+        Get an overview of the columns.
+
+        Returns:
+            DataFrame with one row per column: its kind, the rows without a value, and how many values are kept
+        """
+        return pd.DataFrame([
+            {'column': name, 'kind': column.kind, 'missing': column.missing,
+             'values_kept': len(column.values if column.counts is None else column.counts) if not column.identifier else 0}
+            for name, column in self.columns.items()], columns=['column', 'kind', 'missing', 'values_kept'])
+
+    def to_dict(self) -> Dict[str, Any]:
+        """
+        Get the overview as plain Python values. Use joblib to save the whole summary.
+
+        Returns:
+            Dictionary with the number of rows and the columns
+        """
+        return to_json_types({'rows': self.rows, 'columns': self.to_frame().to_dict('records')})
+
+    def __str__(self) -> str:
+        return f"{self.rows} rows\n\n{self.to_frame().to_string(index=False)}"
 
 
 @dataclass(frozen=True, eq=False)

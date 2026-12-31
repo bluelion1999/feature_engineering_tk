@@ -381,6 +381,7 @@ Options:
 - **`quick_analysis(df)`**: Perform a quick comprehensive analysis of a dataframe.
 - **`compare_datasets(reference, new, columns=None, alpha=0.05)`**: Find the columns that changed between two datasets, such as training data and new data.
 - **`find_overlap(train, test, by=None)`**: Find test rows that are also in the training data, which make a model look better than it is.
+- **`summarize_dataset(df)`**: Describe a dataset in little space, so that compare_datasets() works without it.
 - **`create_time_features(df, columns=None, *, time, group=None, lags=(), windows=(), functions=('mean',), since_last=False, events=None)`**: Create features from earlier rows: past values, averages of past values, and time since an event.
 - **`select_features_auto(df, target_column, task=None, max_features=20, variance_threshold=0.0, correlation_threshold=0.9, include_categorical=True)`**: Automatically select features using a 3-step pipeline: variance thresholding, correlation filtering, and importance-based selection.
 
@@ -399,6 +400,18 @@ Attributes:
 
 - **`to_frame()`**: Get every comparison.
 - **`to_dict()`**: Get everything as plain Python values, for example for JSON.
+
+## DatasetSummary
+
+A small description of a dataset, to compare new data with once the dataset is gone.
+
+Attributes:
+
+- `rows`: Rows in the dataset
+- `columns`: A ColumnSummary for each column
+
+- **`to_frame()`**: Get an overview of the columns.
+- **`to_dict()`**: Get the overview as plain Python values. Use joblib to save the whole summary.
 
 ## GroupComparison
 

@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`TargetAnalyzer.suggest_pipeline()`:** turns the suggestions into a `FeaturePipeline` to edit and fit. With `check=True`, optional steps stay only if they improve a linear model in cross-validation.
 - **`step` in `suggest_feature_engineering()`:** the pipeline step that carries out each suggestion.
 - **Plots in HTML reports:** `export_report()` shows the target's distribution and the features most related to it, inside the one file. Leave them out with `plots=False`.
+- **`summarize_dataset()`:** a small description of the training data to save with a model. `compare_datasets()` takes it in place of the data, so you can check new data when the training data is gone.
 - **`labels='numbers'` and `labels='intervals'` in `create_binning()`:** choose what a bin without a name is.
 
 ### Changed

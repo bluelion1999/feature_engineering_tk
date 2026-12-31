@@ -14,11 +14,12 @@ from .constants import (
     MAX_EXACT_ROWS,
     MIN_EXPECTED_FREQUENCY,
     SHIFT_LIMITS,
+    SUMMARY_VALUES,
 )
 from .exceptions import ColumnNotFoundError, EmptyDataFrameError, ValidationError
-from .results import DatasetComparison, Overlap
+from .results import ColumnSummary, DatasetComparison, DatasetSummary, Overlap
 from .statistical_utils import apply_multiple_testing_correction
-from .utils import effect_size_name, require_unique_names, validate_columns
+from .utils import effect_size_name, is_identifier, require_unique_names, validate_columns
 
 logger = logging.getLogger(__name__)
 
@@ -76,14 +77,45 @@ def _compare_counts(old: np.ndarray, new: np.ndarray) -> Tuple[float, float]:
     return float(np.sqrt(max(0.0, distance ** 2 - chance ** 2))), float(pvalue)
 
 
+def _summarize(column: pd.Series) -> ColumnSummary:
+    """Keep what is needed to compare a column later."""
+    kind, values = _comparable(column)
+    missing, known = len(column) - len(values), len(values)
+    if kind == 'categories' and is_identifier(values):
+        return ColumnSummary(kind, missing, known, identifier=True)
+    counts = values.value_counts()
+    if kind in ('categories', 'nothing') or len(counts) <= MAX_COUNTED_VALUES:
+        return ColumnSummary(kind, missing, known, counts=counts)
+    values = np.sort(values.to_numpy())
+    if known > SUMMARY_VALUES:  # the middle of each of 1,000 equal parts
+        values = values[((np.arange(SUMMARY_VALUES) + 0.5) * known / SUMMARY_VALUES).astype(int)]
+    return ColumnSummary(kind, missing, known, values=values)
+
+
+def _compare_numbers(old: pd.Series, new: pd.Series, known: int) -> Dict[str, Any]:
+    """Compare two distributions. The old values can stand for more rows, which known says."""
+    method = 'auto' if max(known, len(new)) <= MAX_EXACT_ROWS else 'asymp'
+    statistic, pvalue = stats.ks_2samp(old, new, method=method)
+    if known > len(old):  # the limit distribution, as in SciPy, for the number of rows that the values stand for
+        pvalue = stats.kstwo.sf(statistic, np.round(known * len(new) / (known + len(new))))
+    return {'test_type': 'Kolmogorov-Smirnov', 'effect_size': float(statistic), 'pvalue': float(pvalue)}
+
+
+def _compare_with_summary(old: ColumnSummary, new: pd.Series) -> Tuple[Dict[str, Any], List[Any]]:
+    """Like _compare_values(), for values that were summarized before."""
+    if old.identifier:
+        return {'test_type': None, 'effect_size': np.nan, 'pvalue': np.nan,
+                'note': 'The summary has no values, because almost every one was different'}, []
+    if old.values is not None:
+        return _compare_numbers(old.values, new, old.known), []
+    return _compare_values(pd.Series(old.counts.index.repeat(old.counts), dtype=new.dtype), new, old.kind)
+
+
 def _compare_values(old: pd.Series, new: pd.Series, kind: str) -> Tuple[Dict[str, Any], List[Any]]:
     """Return the test of a column's known values, and the categories that only the new data has."""
     counts = pd.concat([old.value_counts(), new.value_counts()], axis=1, keys=['old', 'new'], sort=False).fillna(0)
     if kind != 'categories' and len(counts) > MAX_COUNTED_VALUES:
-        method = 'auto' if max(len(old), len(new)) <= MAX_EXACT_ROWS else 'asymp'
-        test = stats.ks_2samp(old, new, method=method)
-        return {'test_type': 'Kolmogorov-Smirnov', 'effect_size': float(test.statistic),
-                'pvalue': float(test.pvalue)}, []
+        return _compare_numbers(old, new, len(old)), []
 
     if len(counts) == 1:  # the same single value in both
         return {'test_type': None, 'effect_size': 0.0, 'pvalue': np.nan}, []
@@ -98,23 +130,31 @@ def _compare_values(old: pd.Series, new: pd.Series, kind: str) -> Tuple[Dict[str
     return {**result, 'note': f"Has {len(only_new)} new categories, in {share:.1%} of rows"}, list(only_new)
 
 
-def compare_columns(reference: pd.DataFrame, new: pd.DataFrame, columns: List[str]) -> Tuple[List[Dict[str, Any]], Dict]:
+def compare_columns(reference: Union[pd.DataFrame, DatasetSummary], new: pd.DataFrame,
+                    columns: List[str]) -> Tuple[List[Dict[str, Any]], Dict]:
     """Return one dictionary per comparison of the columns, and the categories that only the new data has."""
     rows, new_categories = [], {}
     for column in columns:
-        (old_kind, old_values), (new_kind, new_values) = _comparable(reference[column]), _comparable(new[column])
+        new_kind, new_values = _comparable(new[column])
+        summary = reference.columns[column] if isinstance(reference, DatasetSummary) else None
+        if summary is None:
+            old_kind, old_values = _comparable(reference[column])
+            old_known, old_missing = len(old_values), len(reference) - len(old_values)
+        else:
+            old_kind, old_known, old_missing = summary.kind, summary.known, summary.missing
         if 'nothing' not in (old_kind, new_kind):
             if old_kind != new_kind:
                 result = {'test_type': None, 'effect_size': np.nan, 'pvalue': np.nan, 'verdict': 'different type',
                           'note': f"Has {new_kind} instead of {old_kind}"}
             else:
-                result, only_new = _compare_values(old_values, new_values, old_kind)
+                result, only_new = (_compare_values(old_values, new_values, old_kind) if summary is None
+                                    else _compare_with_summary(summary, new_values))
                 if only_new:
                     new_categories[column] = only_new
             rows.append({'column': column, 'compared': 'values', **result})
 
-        known = np.array([len(old_values), len(new_values)])
-        missing = np.array([len(reference), len(new)]) - known
+        known = np.array([old_known, len(new_values)])
+        missing = np.array([old_missing, len(new) - len(new_values)])
         if missing.any():
             effect, pvalue = _compare_counts([missing[0], known[0]], [missing[1], known[1]]) if known.any() \
                 else (0.0, np.nan)
@@ -140,8 +180,45 @@ def judge(rows: List[Dict[str, Any]], columns: List[str], alpha: float) -> pd.Da
     return table.sort_values('effect_size', ascending=False, kind='stable', na_position='first', ignore_index=True)
 
 
-def compare_datasets(reference: pd.DataFrame, new: pd.DataFrame, columns: Optional[List[str]] = None,
-                     alpha: float = ALPHA) -> DatasetComparison:
+def summarize_dataset(df: pd.DataFrame) -> DatasetSummary:
+    """
+    Describe a dataset in little space, so that compare_datasets() works without it.
+
+    Save the summary of the training data next to the model. For numbers and dates it keeps
+    at most 1,000 values per column, which changes effect sizes by about 0.001 at most. For
+    text it keeps every different value with its number of rows. It keeps no values of text
+    columns that look like an identifier, such as names or email addresses.
+
+    Args:
+        df: The dataset, such as the training data
+
+    Returns:
+        DatasetSummary. Pass it to compare_datasets() as the reference
+
+    Raises:
+        TypeError: If df is not a DataFrame
+        EmptyDataFrameError: If it has no rows
+        ValidationError: If column names repeat
+
+    Example:
+        >>> joblib.dump((pipeline, summarize_dataset(X_train)), 'model.joblib')
+        >>> pipeline, summary = joblib.load('model.joblib')
+        >>> print(compare_datasets(summary, X_new).changed)
+    """
+    _require_rows(df)
+    return DatasetSummary(rows=len(df), columns={column: _summarize(df[column]) for column in df.columns})
+
+
+def _require_rows(data: Any) -> None:
+    if not isinstance(data, pd.DataFrame):
+        raise TypeError("Both datasets must be pandas DataFrames")
+    require_unique_names(data)
+    if not len(data):
+        raise EmptyDataFrameError("Both datasets need at least one row")
+
+
+def compare_datasets(reference: Union[pd.DataFrame, DatasetSummary], new: pd.DataFrame,
+                     columns: Optional[List[str]] = None, alpha: float = ALPHA) -> DatasetComparison:
     """
     Find the columns that changed between two datasets, such as training data and new data.
 
@@ -154,7 +231,8 @@ def compare_datasets(reference: pd.DataFrame, new: pd.DataFrame, columns: Option
     which is what Cohen's limits for a shifted mean correspond to.
 
     Args:
-        reference: The data to compare with, such as the training data
+        reference: The data to compare with, such as the training data, or its summary from
+            summarize_dataset()
         new: The data that may have changed
         columns: Columns to compare. Default: all that both have
         alpha: Significance level, after Benjamini-Hochberg correction for all comparisons
@@ -179,25 +257,23 @@ def compare_datasets(reference: pd.DataFrame, new: pd.DataFrame, columns: Option
         >>> changes = compare_datasets(train, new)
         >>> print(changes.changed)
     """
-    for data in (reference, new):
-        if not isinstance(data, pd.DataFrame):
-            raise TypeError("Both datasets must be pandas DataFrames")
-        require_unique_names(data)
-        if not len(data):
-            raise EmptyDataFrameError("Both datasets need at least one row")
+    summarized = isinstance(reference, DatasetSummary)
+    for data in [new] if summarized else [reference, new]:
+        _require_rows(data)
+    old_columns = list(reference.columns)
     if columns is not None:
-        reference = reference[validate_columns(reference, columns)]
+        old_columns = validate_columns(pd.DataFrame(columns=old_columns) if summarized else reference, columns)
         new = new[validate_columns(new, columns)]
-    shared = [column for column in reference.columns if column in new.columns]
+    shared = [column for column in old_columns if column in new.columns]
     if not shared:
         raise ValidationError("The datasets have no columns in common")
 
     rows, new_categories = compare_columns(reference, new, shared)
     return DatasetComparison(
-        reference_rows=len(reference), new_rows=len(new),
+        reference_rows=reference.rows if summarized else len(reference), new_rows=len(new),
         table=judge(rows, ['column'], alpha),
-        missing_columns=[column for column in reference.columns if column not in new.columns],
-        added_columns=[column for column in new.columns if column not in reference.columns],
+        missing_columns=[column for column in old_columns if column not in new.columns],
+        added_columns=[column for column in new.columns if column not in old_columns],
         new_categories=new_categories)
 
 

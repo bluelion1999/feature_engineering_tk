@@ -56,6 +56,30 @@ bins = analyzer.suggest_binning(max_bins=10, min_unique=20)
 print(bins[['column', 'strategy', 'num_bins', 'reason']])
 ```
 
+## Why are values missing?
+
+```python
+patterns = analyzer.analyze_missing_patterns()
+print(patterns.related)  # columns whose values differ between rows with and without a value
+```
+
+If income is missing mostly for young people, dropping those rows or filling in the overall median distorts the data. Then consider the [`indicate_missing` step, or `impute` with `group_by`](pipelines.md#steps). Include the target column to see whether a missing value says something about it.
+
+Values can also be missing because of what they would have been, such as high incomes that people don't report. No test can find that.
+
+## Is test data also in the training data?
+
+```python
+from feature_engineering_tk import find_overlap
+
+train, test = df.iloc[:400], df.iloc[380:]
+overlap = find_overlap(train, test)
+print(overlap)
+clean_test = test[~overlap.mask]
+```
+
+Pass `by='customer_id'` to find customers that are in both, even if their rows differ.
+
 ## Did the data change?
 
 A model works on new data only if that data looks like the training data. `compare_datasets()` finds the columns that changed:
@@ -63,7 +87,7 @@ A model works on new data only if that data looks like the training data. `compa
 ```python
 from feature_engineering_tk import compare_datasets
 
-train, new = df.iloc[:50], df.iloc[50:]
+train, new = df.iloc[:250], df.iloc[250:]
 changes = compare_datasets(train, new)
 print(changes.changed)         # only the changes that matter, the largest first
 print(changes.to_frame())      # every comparison

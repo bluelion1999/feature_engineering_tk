@@ -64,6 +64,7 @@ from .exceptions import (
     ValidationError,
 )
 from .utils import (
+    check_whole_number,
     get_numeric_columns,
     get_string_columns,
     require_finite,
@@ -181,12 +182,6 @@ def distinct_values(values: pd.Series) -> List[Any]:
     """Return the distinct values in the order pd.get_dummies() uses."""
     require_single_values(values, values.name)
     return list(pd.Categorical(values).categories)
-
-
-def check_whole_number(name: str, value: Any, lowest: int) -> None:
-    """Raise ValidationError unless a value is a whole number that isn't too low."""
-    if not isinstance(value, (int, np.integer)) or isinstance(value, bool) or value < lowest:
-        raise ValidationError(f"{name} must be a whole number from {lowest} up, got {value!r}")
 
 
 def check_positive(name: str, value: Any) -> None:

@@ -13,7 +13,7 @@ import pytest
 from scipy import stats
 from sklearn.linear_model import LinearRegression
 
-from feature_engineering_tk import FeaturePipeline, TargetAnalyzer, compare_datasets, statistical_utils
+from feature_engineering_tk import DataAnalyzer, FeaturePipeline, TargetAnalyzer, compare_datasets, statistical_utils
 
 
 def _null_rejection_rate(draw_groups, n_features=600, seed=0):
@@ -242,3 +242,47 @@ def test_same_data_is_rarely_called_different(draw, rows):
     assert (result['pvalue'] < 0.05).mean() <= 0.07
     # The correction for 800 columns leaves almost no false alarms
     assert (~result['verdict'].isin(['stable', 'unknown'])).mean() <= 0.0025
+
+
+@pytest.mark.parametrize('d', [0.0, 0.5, 1.0])
+def test_cohens_d_ci_coverage(d):
+    coverage = _coverage(lambda r: statistical_utils.cohens_d_ci(r.normal(d, 1, 30), r.normal(0, 1, 50)), truth=d, n_sims=1500)
+    assert 0.93 <= coverage <= 0.97
+
+
+@pytest.mark.parametrize('shift', [0.0, 0.5, 1.0])
+def test_eta_squared_ci_coverage(shift):
+    strength = 90 * np.var([0, 0, shift])
+    coverage = _coverage(lambda r: statistical_utils.eta_squared_ci([r.normal(mean, 1, 30) for mean in (0, 0, shift)]),
+                         truth=strength / (strength + 90), n_sims=1000)
+    # An effect of 0 is the lowest possible value, so only the upper limit can miss it
+    assert 0.93 <= coverage <= (0.99 if shift == 0 else 0.97)
+
+
+@pytest.mark.parametrize('shift', [0.0, 0.05, 0.1])
+def test_cramers_v_ci_coverage(shift):
+    shares = np.array([[1 / 6 + shift, 1 / 6, 1 / 6 - shift], [1 / 6 - shift, 1 / 6, 1 / 6 + shift]])
+    expected = np.outer(shares.sum(axis=1), shares.sum(axis=0))
+    truth = np.sqrt(((shares - expected) ** 2 / expected).sum())
+    coverage = _coverage(lambda r: statistical_utils.cramers_v_ci(r.multinomial(200, shares.ravel()).reshape(2, 3)),
+                         truth=truth, n_sims=1000)
+    assert 0.93 <= coverage <= 0.99
+
+
+def test_detectable_effect_is_found_with_the_promised_power():
+    d = statistical_utils.detectable_effect([30, 60])['cohens_d']
+    rng = np.random.default_rng(0)
+    found = stats.ttest_ind(rng.normal(d, 1, (3000, 30)), rng.normal(0, 1, (3000, 60)), axis=1).pvalue < 0.05
+    assert 0.77 <= found.mean() <= 0.83
+    r = statistical_utils.detectable_correlation(50)
+    found = [stats.pearsonr(*rng.multivariate_normal([0, 0], [[1, r], [r, 1]], 50).T)[1] < 0.05 for _ in range(2000)]
+    assert 0.77 <= np.mean(found) <= 0.83
+
+
+def test_values_missing_at_random_show_no_pattern():
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame(rng.normal(size=(300, 25))).rename(columns=str)
+    df = df.mask(rng.random(df.shape) < 0.1)
+    result = DataAnalyzer(df).analyze_missing_patterns()
+    assert (result.to_frame()['pvalue'] < 0.05).mean() <= 0.07
+    assert len(result.related) <= 2

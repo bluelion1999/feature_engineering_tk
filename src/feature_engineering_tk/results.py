@@ -46,6 +46,8 @@ class GroupComparison(Result):
         pvalue: Its p-value
         effect_size: Eta-squared, or epsilon-squared for the Kruskal-Wallis test
         effect_interpretation: The effect size in words
+        detectable_effect: The smallest effect size that this number of rows finds with 80% probability.
+            Without a significant result, only larger effects are unlikely. Approximate for Kruskal-Wallis
         assumptions_met: Whether every group is large, looks normal, and has a similar variance
         warnings: What to be careful about
         groups: Rows, mean, median and standard deviation of each group
@@ -60,6 +62,7 @@ class GroupComparison(Result):
     pvalue: float
     effect_size: float
     effect_interpretation: str
+    detectable_effect: float
     assumptions_met: bool
     warnings: Optional[str]
     groups: pd.DataFrame
@@ -78,7 +81,7 @@ class GroupComparison(Result):
     def __str__(self) -> str:
         lines: List[str] = [
             f"'{self.values}' by '{self.by}': {self.test_type}, p = {self.pvalue:.3g}, "
-            f"{self.effect_interpretation} effect ({self.effect_size:.3f})",
+            f"{self.effect_interpretation} effect ({self.effect_size:.3f}). Effects from {self.detectable_effect:.3f} are likely to be found",
             self.groups.to_string(index=False), self.pairs.to_string(index=False)]
         return '\n\n'.join(lines + ([f"Warnings: {self.warnings}"] if self.warnings else []))
 
@@ -124,3 +127,97 @@ class DatasetComparison(Result):
         lines += [f"{name}: {columns}" for name, columns in [
             ('Missing columns', self.missing_columns), ('Added columns', self.added_columns)] if columns]
         return '\n\n'.join(lines)
+
+
+@dataclass(frozen=True, eq=False)
+class MissingPatterns(Result):
+    """
+    Whether values are missing more often in some rows than in others.
+
+    Attributes:
+        table: One row per pair of columns, as described in DataAnalyzer.analyze_missing_patterns()
+        skipped: Columns with too few missing or known values to compare
+    """
+
+    table: pd.DataFrame
+    skipped: List[str]
+
+    @property
+    def related(self) -> pd.DataFrame:
+        """The pairs with a relationship that matters."""
+        return self.table[~self.table['verdict'].isin(['none', 'unknown'])].reset_index(drop=True)
+
+    def to_frame(self) -> pd.DataFrame:
+        """
+        Get every pair of columns.
+
+        Returns:
+            DataFrame with the strongest relationships first
+        """
+        return self.table.copy()
+
+    def __str__(self) -> str:
+        return 'No pattern found' if self.related.empty else self.related.to_string(index=False)
+
+
+@dataclass(frozen=True, eq=False)
+class Overlap(Result):
+    """
+    Test rows that are also in the training data.
+
+    Attributes:
+        by: The columns that identify a row, or None if whole rows were compared
+        count: Number of test rows found
+        share: Their share of the test rows
+        mask: True for each test row that was found, with the index of the test data
+        rows: The test rows that were found
+    """
+
+    by: Optional[List[str]]
+    count: int
+    share: float
+    mask: pd.Series
+    rows: pd.DataFrame
+
+    def to_frame(self) -> pd.DataFrame:
+        """
+        Get the test rows that are also in the training data.
+
+        Returns:
+            DataFrame with these rows
+        """
+        return self.rows.copy()
+
+    def __str__(self) -> str:
+        what = 'are also in the training data' if self.by is None else f"have values of {self.by} that the training data has too"
+        return f"{self.count} test rows ({self.share:.1%}) {what}"
+
+
+@dataclass(frozen=True, eq=False)
+class SelectionStability(Result):
+    """
+    How often each feature is selected if the data is a little different.
+
+    Attributes:
+        method: The selection method
+        k: Number of features selected each time
+        n_samples: How many random samples were drawn
+        table: One row per feature: 'feature' and 'selected', the share of samples that selected it
+    """
+
+    method: str
+    k: int
+    n_samples: int
+    table: pd.DataFrame
+
+    def to_frame(self) -> pd.DataFrame:
+        """
+        Get how often each feature was selected.
+
+        Returns:
+            DataFrame with the most stable features first
+        """
+        return self.table.copy()
+
+    def __str__(self) -> str:
+        return f"Top {self.k} by {self.method} in {self.n_samples} samples\n\n{self.table.to_string(index=False)}"

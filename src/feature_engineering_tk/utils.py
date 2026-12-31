@@ -69,6 +69,12 @@ def require_single_values(values: pd.Series, column: str) -> None:
                             'collections in its cells')
 
 
+def check_whole_number(name: str, value: Any, lowest: int) -> None:
+    """Raise ValidationError unless a value is a whole number that isn't too low."""
+    if not isinstance(value, (int, np.integer)) or isinstance(value, bool) or value < lowest:
+        raise ValidationError(f"{name} must be a whole number from {lowest} up, got {value!r}")
+
+
 def require_list(name: str, value: Any) -> None:
     """Raise TypeError if an argument is not a list."""
     if not isinstance(value, list):

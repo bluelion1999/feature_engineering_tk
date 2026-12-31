@@ -1,7 +1,7 @@
 """Compare two datasets, such as training data and new data."""
 
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -15,8 +15,8 @@ from .constants import (
     MIN_EXPECTED_FREQUENCY,
     SHIFT_LIMITS,
 )
-from .exceptions import EmptyDataFrameError, ValidationError
-from .results import DatasetComparison
+from .exceptions import ColumnNotFoundError, EmptyDataFrameError, ValidationError
+from .results import DatasetComparison, Overlap
 from .statistical_utils import apply_multiple_testing_correction
 from .utils import effect_size_name, require_unique_names, validate_columns
 
@@ -98,6 +98,48 @@ def _compare_values(old: pd.Series, new: pd.Series, kind: str) -> Tuple[Dict[str
     return {**result, 'note': f"Has {len(only_new)} new categories, in {share:.1%} of rows"}, list(only_new)
 
 
+def compare_columns(reference: pd.DataFrame, new: pd.DataFrame, columns: List[str]) -> Tuple[List[Dict[str, Any]], Dict]:
+    """Return one dictionary per comparison of the columns, and the categories that only the new data has."""
+    rows, new_categories = [], {}
+    for column in columns:
+        (old_kind, old_values), (new_kind, new_values) = _comparable(reference[column]), _comparable(new[column])
+        if 'nothing' not in (old_kind, new_kind):
+            if old_kind != new_kind:
+                result = {'test_type': None, 'effect_size': np.nan, 'pvalue': np.nan, 'verdict': 'different type',
+                          'note': f"Has {new_kind} instead of {old_kind}"}
+            else:
+                result, only_new = _compare_values(old_values, new_values, old_kind)
+                if only_new:
+                    new_categories[column] = only_new
+            rows.append({'column': column, 'compared': 'values', **result})
+
+        known = np.array([len(old_values), len(new_values)])
+        missing = np.array([len(reference), len(new)]) - known
+        if missing.any():
+            effect, pvalue = _compare_counts([missing[0], known[0]], [missing[1], known[1]]) if known.any() \
+                else (0.0, np.nan)
+            rows.append({'column': column, 'compared': 'missing', 'test_type': 'Chi-square', 'effect_size': effect,
+                         'pvalue': pvalue, 'note': None if missing[0] else 'None were missing before'})
+    return rows, new_categories
+
+
+def judge(rows: List[Dict[str, Any]], columns: List[str], alpha: float) -> pd.DataFrame:
+    """Correct the p-values of all comparisons together and add verdicts. The largest changes come first."""
+    table = pd.DataFrame(rows, columns=[*columns, 'compared', 'test_type', 'effect_size', 'pvalue', 'pvalue_corrected',
+                                        'verdict', 'note'])
+    if table.empty:
+        return table
+    corrected = apply_multiple_testing_correction(table['pvalue'], alpha=alpha)
+    table['pvalue_corrected'] = corrected['corrected_pvalues']
+    table['verdict'] = [
+        verdict if isinstance(verdict, str) else 'unknown' if np.isnan(effect)
+        else VERDICTS[effect_size_name(effect, SHIFT_LIMITS)] if significant else 'stable'
+        for verdict, effect, significant in zip(table['verdict'], table['effect_size'], corrected['reject'])]
+    for name in ('test_type', 'note'):
+        table[name] = table[name].astype(object).where(table[name].notna(), None)
+    return table.sort_values('effect_size', ascending=False, kind='stable', na_position='first', ignore_index=True)
+
+
 def compare_datasets(reference: pd.DataFrame, new: pd.DataFrame, columns: Optional[List[str]] = None,
                      alpha: float = ALPHA) -> DatasetComparison:
     """
@@ -150,40 +192,62 @@ def compare_datasets(reference: pd.DataFrame, new: pd.DataFrame, columns: Option
     if not shared:
         raise ValidationError("The datasets have no columns in common")
 
-    rows, new_categories = [], {}
-    for column in shared:
-        (old_kind, old_values), (new_kind, new_values) = _comparable(reference[column]), _comparable(new[column])
-        if 'nothing' not in (old_kind, new_kind):
-            if old_kind != new_kind:
-                result = {'test_type': None, 'effect_size': np.nan, 'pvalue': np.nan, 'verdict': 'different type',
-                          'note': f"Has {new_kind} instead of {old_kind}"}
-            else:
-                result, only_new = _compare_values(old_values, new_values, old_kind)
-                if only_new:
-                    new_categories[column] = only_new
-            rows.append({'column': column, 'compared': 'values', **result})
-
-        known = np.array([len(old_values), len(new_values)])
-        missing = np.array([len(reference), len(new)]) - known
-        if missing.any():
-            effect, pvalue = _compare_counts([missing[0], known[0]], [missing[1], known[1]]) if known.any() \
-                else (0.0, np.nan)
-            rows.append({'column': column, 'compared': 'missing', 'test_type': 'Chi-square', 'effect_size': effect,
-                         'pvalue': pvalue, 'note': None if missing[0] else 'None were missing before'})
-
-    table = pd.DataFrame(rows, columns=['column', 'compared', 'test_type', 'effect_size', 'pvalue',
-                                        'pvalue_corrected', 'verdict', 'note'])
-    corrected = apply_multiple_testing_correction(table['pvalue'], alpha=alpha)
-    table['pvalue_corrected'] = corrected['corrected_pvalues']
-    table['verdict'] = [
-        verdict if isinstance(verdict, str) else 'unknown' if np.isnan(effect)
-        else VERDICTS[effect_size_name(effect, SHIFT_LIMITS)] if significant else 'stable'
-        for verdict, effect, significant in zip(table['verdict'], table['effect_size'], corrected['reject'])]
-    for name in ('test_type', 'note'):
-        table[name] = table[name].astype(object).where(table[name].notna(), None)
+    rows, new_categories = compare_columns(reference, new, shared)
     return DatasetComparison(
         reference_rows=len(reference), new_rows=len(new),
-        table=table.sort_values('effect_size', ascending=False, kind='stable', na_position='first', ignore_index=True),
+        table=judge(rows, ['column'], alpha),
         missing_columns=[column for column in reference.columns if column not in new.columns],
         added_columns=[column for column in new.columns if column not in reference.columns],
         new_categories=new_categories)
+
+
+def find_overlap(train: pd.DataFrame, test: pd.DataFrame, by: Union[str, List[str], None] = None) -> Overlap:
+    """
+    Find test rows that are also in the training data, which make a model look better than it is.
+
+    Args:
+        train: The training data
+        test: The test data
+        by: Column or columns that identify a customer or patient, for example. Test rows
+            of customers that the training data has too are then found. Rows without a value
+            in these columns are never counted. Default: compare whole rows, with all columns
+            that both have. If there are only a few columns with few values, equal rows can
+            be a coincidence
+
+    Returns:
+        Overlap with the attributes mask, rows and share, among others
+
+    Raises:
+        TypeError: If either is not a DataFrame
+        ColumnNotFoundError: If a column in by is missing from either
+        ValidationError: If column names repeat, or there are no columns in common
+
+    Example:
+        >>> overlap = find_overlap(train, test, by='customer_id')
+        >>> clean_test = test[~overlap.mask]
+    """
+    for data in (train, test):
+        if not isinstance(data, pd.DataFrame):
+            raise TypeError("Both datasets must be pandas DataFrames")
+        require_unique_names(data)
+    if by is None:
+        columns = [column for column in train.columns if column in test.columns]
+    else:
+        columns = list(by) if isinstance(by, list) else [by]
+        for data in (train, test):
+            for column in columns:
+                if column not in data.columns:
+                    raise ColumnNotFoundError(column, available_columns=list(data.columns))
+    if not columns:
+        raise ValidationError("The datasets have no columns in common")
+
+    codes = np.column_stack([
+        pd.factorize(pd.concat([countable(data[column]).astype(object) for data in (train, test)], ignore_index=True))[0]
+        for column in columns])  # missing values get the code -1
+    row = np.unique(codes, axis=0, return_inverse=True)[1].reshape(-1)
+    found = np.isin(row[len(train):], row[:len(train)])
+    if by is not None:
+        found &= (codes[len(train):] >= 0).all(axis=1)
+    return Overlap(by=columns if by is not None else None, count=int(found.sum()),
+                   share=float(found.mean()) if len(test) else 0.0, mask=pd.Series(found, index=test.index, dtype=bool),
+                   rows=test[found].copy())

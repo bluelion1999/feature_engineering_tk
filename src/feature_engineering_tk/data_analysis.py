@@ -25,7 +25,9 @@ from ._columns import (
 )
 from ._operations import iqr_limits
 from .base import FeatureEngineeringBase
-from .constants import HIGH_CORRELATION, IQR_MULTIPLIER, REPORT_WIDTH, ZSCORE_THRESHOLD
+from .comparison import compare_columns, judge
+from .constants import ALPHA, HIGH_CORRELATION, IQR_MULTIPLIER, MIN_MISSING_ROWS, REPORT_WIDTH, ZSCORE_THRESHOLD
+from .results import MissingPatterns
 from .utils import get_numeric_columns, get_string_columns, validate_columns, validate_numeric_columns
 
 # Configure logging
@@ -79,6 +81,53 @@ class DataAnalyzer(FeatureEngineeringBase):
             'missing_percent', ascending=False
         )
         return missing.reset_index(drop=True)
+
+    def analyze_missing_patterns(self, columns: Optional[List[str]] = None, alpha: float = ALPHA) -> MissingPatterns:
+        """
+        Find out whether values are missing more often in some rows than in others.
+
+        For each column with missing values, the rows where it is missing are compared with
+        the others, in every other column. If they differ, the values are not missing at
+        random: filling them in or dropping the rows can distort results. Consider the
+        indicate_missing step, or filling by group. Include the target to see whether
+        being missing says something about it.
+
+        Values can also be missing because of what they would have been, such as high
+        incomes that people don't report. No test can find that.
+
+        Args:
+            columns: Columns with missing values to examine. Default: all of them
+            alpha: Significance level, after Benjamini-Hochberg correction for all comparisons
+
+        Returns:
+            MissingPatterns. Its to_frame() has one row per comparison, the strongest first:
+            - missing_column: The column with missing values
+            - related_column: The column that is compared
+            - compared: 'values', or 'missing' if both could be missing together
+            - test_type, effect_size, pvalue, pvalue_corrected: As in compare_datasets()
+            - verdict: 'none', 'weak', 'strong', or 'unknown' if it can't be tested
+            - note: Details
+
+        Example:
+            >>> print(DataAnalyzer(df).analyze_missing_patterns().related)
+        """
+        columns = list(self.df.columns) if columns is None else validate_columns(self.df, columns)
+        rows, skipped = [], []
+        for column in columns:
+            missing = self.df[column].isna()
+            if not missing.any():
+                continue
+            if min(missing.sum(), (~missing).sum()) < MIN_MISSING_ROWS:
+                skipped.append(column)
+                continue
+            others = [other for other in self.df.columns if other != column]
+            compared, _ = compare_columns(self.df[~missing], self.df[missing], others)
+            rows += [{**row, 'missing_column': column, 'related_column': row['column'],
+                      'note': None} for row in compared]
+        table = judge(rows, ['missing_column', 'related_column'], alpha)
+        table['verdict'] = table['verdict'].map(
+            {'stable': 'none', 'minor change': 'weak', 'major change': 'strong'}).fillna('unknown')
+        return MissingPatterns(table=table, skipped=skipped)
 
     def get_numeric_summary(self, percentiles: Optional[List[float]] = None) -> pd.DataFrame:
         """

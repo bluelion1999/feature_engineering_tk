@@ -28,10 +28,14 @@ from .constants import (
     MIN_THREADED_ROWS,
     PERMUTATION_REPEATS,
     RANDOM_STATE,
+    RANKING_METHODS,
+    STABILITY_SAMPLES,
+    STABILITY_SHARE,
     TASKS,
 )
-from .exceptions import ColumnNotFoundError, DataTypeError, InsufficientDataError, InvalidMethodError, ValidationError
-from .utils import encode_categories, get_feature_columns, get_numeric_columns, require_finite
+from .exceptions import ColumnNotFoundError, DataTypeError, InsufficientDataError, InvalidMethodError
+from .results import SelectionStability
+from .utils import check_whole_number, encode_categories, get_feature_columns, get_numeric_columns, require_finite
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -66,11 +70,6 @@ def _impute_medians(X: pd.DataFrame) -> pd.DataFrame:
     X = X.copy()
     X[missing] = filled.fillna(filled.median()).fillna(0.0)
     return X
-
-
-def _check_k(k: Any) -> None:
-    if not isinstance(k, (int, np.integer)) or isinstance(k, bool) or k < 0:
-        raise ValidationError(f"k must be a whole number from 0 up, got {k!r}")
 
 
 def _check_task(task: str) -> None:
@@ -288,7 +287,7 @@ class FeatureSelector(FeatureEngineeringBase):
                 numeric target; use select_by_statistical_test with chi2 or
                 mutual_info_classif for categorical targets instead)
         """
-        _check_k(k)
+        check_whole_number('k', k, 0)
         if self.target_column is None:
             raise ValueError("target_column must be specified for this method")
 
@@ -366,7 +365,7 @@ class FeatureSelector(FeatureEngineeringBase):
             Exception: Errors from the scoring function are not caught, such as
                 a ValueError for infinite values or for negative values with chi2
         """
-        _check_k(k)
+        check_whole_number('k', k, 0)
         _check_task(task)
         if self.target_column is None:
             raise ValueError("target_column must be specified for this method")
@@ -454,7 +453,7 @@ class FeatureSelector(FeatureEngineeringBase):
             Exception: Errors from the model are not caught, such as a ValueError
                 for text labels with task='regression'
         """
-        _check_k(k)
+        check_whole_number('k', k, 0)
         _check_task(task)
         X, y = self._model_data(exclude_columns, include_categorical)
         if X.columns.empty:
@@ -514,11 +513,10 @@ class FeatureSelector(FeatureEngineeringBase):
             >>> selector.select_by_permutation(k=10, groups='customer_id')
             >>> selector.get_feature_importance_df()
         """
-        _check_k(k)
+        check_whole_number('k', k, 0)
         _check_task(task)
-        for name, value, lowest in (('folds', folds, 2), ('n_repeats', n_repeats, 1)):
-            if not isinstance(value, (int, np.integer)) or isinstance(value, bool) or value < lowest:
-                raise ValidationError(f"{name} must be a whole number from {lowest} up, got {value!r}")
+        check_whole_number('folds', folds, 2)
+        check_whole_number('n_repeats', n_repeats, 1)
         if groups is not None:
             if groups not in self.df.columns:
                 raise ColumnNotFoundError(groups, available_columns=list(self.df.columns))
@@ -583,6 +581,52 @@ class FeatureSelector(FeatureEngineeringBase):
         self._store_scores(score_type, scores)
         self.selected_features = sorted(scores, key=lambda col: scores[col], reverse=True)[:k]
         return self.selected_features
+
+    def check_stability(self, method: str = 'importance', k: int = FEATURES_TO_KEEP,
+                        n_samples: int = STABILITY_SAMPLES, random_state: int = RANDOM_STATE,
+                        **options: Any) -> SelectionStability:
+        """
+        Find out how much a selection depends on which rows happen to be in the data.
+
+        Repeats the selection on random halves of the rows. A feature that is chosen in
+        almost every half is a safe choice. One that is chosen in some could be noise, or
+        interchangeable with a similar feature.
+
+        The stored scores and selected features don't change.
+
+        Args:
+            method: 'importance', 'permutation', 'target_correlation' or 'statistical_test'
+            k: Number of features to select each time
+            n_samples: How many halves to draw
+            random_state: Seed for drawing them
+            **options: Other options of the selection method, such as task='regression'
+
+        Returns:
+            SelectionStability. Its to_frame() has the columns 'feature' and 'selected', the
+            share of halves in which the feature was selected
+
+        Raises:
+            InvalidMethodError: If method is unknown
+            ValidationError: If n_samples is not a whole number from 1 up
+            Exception: Errors from the selection method are not caught
+
+        Example:
+            >>> selector.check_stability('importance', k=5, task='classification').to_frame()
+        """
+        if method not in RANKING_METHODS:
+            raise InvalidMethodError(method, RANKING_METHODS)
+        check_whole_number('n_samples', n_samples, 1)
+        random = np.random.RandomState(random_state)
+        rows = max(1, int(len(self.df) * STABILITY_SHARE))
+        counts: Dict[str, int] = {}
+        for _ in range(n_samples):
+            sample = FeatureSelector(self.df.iloc[random.permutation(len(self.df))[:rows]], self.target_column)
+            selected = getattr(sample, f'select_by_{method}')(k=k, **options)
+            for feature in next(reversed(sample.feature_scores.values()), {}):
+                counts[feature] = counts.get(feature, 0) + (feature in selected)
+        table = pd.DataFrame({'feature': list(counts), 'selected': [count / n_samples for count in counts.values()]})
+        return SelectionStability(method=method, k=k, n_samples=n_samples, table=table.sort_values(
+            'selected', ascending=False, kind='stable', ignore_index=True))
 
     def select_by_missing_values(self, threshold: float = 0.5,
                                   exclude_columns: Optional[List[str]] = None) -> List[str]:
@@ -725,7 +769,7 @@ def select_features_auto(df: pd.DataFrame,
         >>> selector.selected_features
         ['feature1', 'feature3', 'feature7']
     """
-    _check_k(max_features)
+    check_whole_number('max_features', max_features, 0)
     _check_task(task)
     selector = FeatureSelector(df, target_column)
 

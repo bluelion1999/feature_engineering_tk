@@ -431,6 +431,7 @@ class StatisticalMixin:
                                  'std': group.std()} for label, group in known.items()])
         return GroupComparison(
             values=values, by=by, groups=summary, pairs_method=method, **overall,
+            detectable_effect=statistical_utils.detectable_effect([len(group) for group in groups])['eta_squared'],
             pairs=statistical_utils.compare_pairs(groups, method, labels=list(known), confidence=confidence))
 
     def analyze_class_wise_statistics(self,

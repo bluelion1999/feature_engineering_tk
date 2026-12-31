@@ -38,20 +38,11 @@ Measured with `python -m benchmarks.roadmap_evidence`, on made-up data where the
 |---|---|---|
 | Steps as scikit-learn transformers | Every step is one, and shares its calculation with `FeatureEngineer` and `DataPreprocessor` | L |
 
-The core features are built and in the [changelog](../CHANGELOG.md): the `select` and `clean_text` steps, column groups, tuning of single options, cyclical dates and more data quality checks.
+The core features are built and in the [changelog](../CHANGELOG.md): the `select` and `clean_text` steps, column groups, tuning of single options, cyclical dates and more data quality checks. So are most extras: filling by group, your own steps, `power`, `frequency_encode`, compact one-hot columns, `describe()` and the version check.
 
 | Extras | What it does | Size |
 |---|---|---|
-| Impute by group | For example, the median income of each city, and the overall median for new cities | S |
-| Your own steps | Any scikit-learn transformer that returns a DataFrame, inside a `FeaturePipeline` | S, with the foundation |
 | Explore, then reuse | Get the steps used in `FeatureEngineer` as a pipeline | M |
-| `power` step | Yeo-Johnson, which handles the negative numbers that `log` and `sqrt` can't | S |
-| `frequency_encode` step | How common a category is. Needs no target | S |
-| Compact one-hot columns | An option to use one byte per value | S |
-| `describe()` | A readable list of what each step learned | S |
-| Version check | A saved pipeline remembers its library versions, and warns when loaded with others | S |
-
-Small corrections: replacing outliers with the median ignores infinite values, and the `datetime` step rejects whole numbers in object columns, as it does for number columns.
 
 **Main risk:** moving the operations could change results. Each moves in its own pull request, compared with the output of 3.2.1.
 

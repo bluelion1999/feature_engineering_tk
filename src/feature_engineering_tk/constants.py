@@ -81,5 +81,8 @@ SMALL_DATASET_ROWS = 1000
 LARGE_DATASET_ROWS = 50000
 MANY_FEATURES = 50
 
+MAX_DESCRIPTION = 100  # Characters, for what a pipeline step learned
+SMALLEST_SPREAD = 1e-9  # Below this share of the values' size, rounding errors hide the differences
+
 # Reports
 REPORT_WIDTH = 80

@@ -15,8 +15,9 @@ from typing import Any, Dict, List, NamedTuple, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
+from sklearn.base import clone
 
-from ._columns import is_date, is_numeric, require_floats
+from ._columns import holds_numbers, is_date, is_numeric, require_floats
 from ._operations import (
     DATETIME_PARTS,
 )
@@ -44,7 +45,9 @@ from .transformers import (
     Bin,
     CapOutliers,
     Changes,
+    Custom,
     Drop,
+    FrequencyEncode,
     GroupRare,
     Impute,
     IndicateMissing,
@@ -52,6 +55,7 @@ from .transformers import (
     OneHot,
     Operation,
     Ordinal,
+    Power,
     Scale,
     Sqrt,
     TargetEncode,
@@ -117,6 +121,9 @@ class Select(Operation):
         check_whole_number('k', self.k, 1)
         if self.threshold is not None and (not isinstance(self.threshold, Number) or not self.threshold >= 0):
             raise ValidationError(f"threshold must be a number from 0 up, got {self.threshold!r}")
+
+    def _describe(self, column):
+        return 'Removed' if column in self.removed_ else 'Kept'
 
     def _fit_changes(self, X, columns, y):
         numeric = get_numeric_columns(X, columns)
@@ -244,7 +251,7 @@ class Datetime(Operation):
             return values
         if values.isna().all():
             return pd.Series(pd.NaT, index=values.index, dtype='datetime64[ns]')
-        if is_numeric(values):
+        if is_numeric(values) or holds_numbers(values):
             raise DataTypeError(values.name, 'dates', str(values.dtype))
         try:
             return pd.to_datetime(values, format=self.format)
@@ -295,9 +302,11 @@ STEPS = {
     'clean_text': CleanText,
     'select': Select,
     'target_encode': TargetEncode,
+    'frequency_encode': FrequencyEncode,
     'scale': Scale,
     'log': Log,
     'sqrt': Sqrt,
+    'power': Power,
     'bin': Bin,
     'polynomial': Polynomial,
     'ratio': Ratio,
@@ -323,6 +332,9 @@ def step_parameters(steps: Any) -> Dict[str, 'StepParameters']:
             continue
         seen[name] += 1
         key = name if seen[name] == 1 else f"{name}_{seen[name]}"
+        if not isinstance(spec[0], str):
+            parameters[key] = StepParameters(i, spec[0].get_params())
+            continue
         defaults = {option: parameter.default for option, parameter in _options(name).items()
                     if parameter.default is not _REQUIRED}
         parameters[key] = StepParameters(i, {**defaults, **options})
@@ -336,7 +348,15 @@ class StepParameters(NamedTuple):
 
 def option_names(spec: Any) -> List[str]:
     """Return the names of the options that a step accepts."""
-    return list(_options(spec[0]))
+    return list(_options(spec[0])) if isinstance(spec[0], str) else list(spec[0].get_params())
+
+
+def with_option(spec: Any, option: str, value: Any) -> Tuple:
+    """Return a copy of a step with one option changed."""
+    name, columns, options = read_spec(spec)
+    if not isinstance(spec[0], str):
+        return clone(spec[0]).set_params(**{option: value}), columns
+    return name, columns, {**options, option: value}
 
 
 def _options(name: str) -> Dict[str, inspect.Parameter]:
@@ -345,22 +365,38 @@ def _options(name: str) -> Dict[str, inspect.Parameter]:
 
 
 def read_spec(spec: Any) -> Tuple[str, Any, Dict[str, Any]]:
-    """Return the name, columns and options of (name, columns) or (name, columns, options), or raise."""
+    """
+    Return the name, columns and options of a step, or raise.
+
+    The name of a scikit-learn transformer is that of its class in lowercase, and it has its options itself.
+    """
     if not isinstance(spec, (tuple, list)) or len(spec) not in (2, 3):
         raise ValidationError(f"Each step must be (name, columns) or (name, columns, options), got {spec!r}")
     name, columns = spec[0], spec[1]
     options = spec[2] if len(spec) == 3 else {}
+    if hasattr(name, 'fit'):
+        Custom(columns, name)._check_options()
+        name = type(name).__name__.lower()
+        if options:
+            raise ValidationError(f"Set the options of '{name}' on the transformer itself")
+        _check_group(columns)
+        return name, columns, {}
     if not isinstance(name, str) or name not in STEPS:
-        raise ValidationError(f"Unknown step '{name}'. Valid steps: {list(STEPS)}")
+        raise ValidationError(f"Unknown step '{name}'. Valid steps: {list(STEPS)}, "
+                              "or a scikit-learn transformer with fit() and transform()")
     if not isinstance(options, dict):
         raise ValidationError(f"Options for step '{name}' must be a dictionary, got {type(options).__name__}")
     valid = list(_options(name))
     unknown = [option for option in options if option not in valid]
     if unknown:
         raise ValidationError(f"Unknown options {unknown} for step '{name}'. Valid options: {valid}")
+    _check_group(columns)
+    return name, columns, options
+
+
+def _check_group(columns: Any) -> None:
     if isinstance(columns, str) and columns not in COLUMN_GROUPS:
         raise TypeError(f"columns must be a list, or one of {list(COLUMN_GROUPS)}, got '{columns}'")
-    return name, columns, options
 
 
 def uses_group(spec: Any) -> bool:
@@ -377,7 +413,10 @@ def build_step(spec: Any, X: Optional[pd.DataFrame] = None) -> Optional[Operatio
             logger.warning(f"Skipping step '{name}', because there are no '{group}' columns")
             return None
     # Copied, so that changing the caller's lists later can't change a fitted step
-    step = STEPS[name](copy.deepcopy(columns), **copy.deepcopy(options))
+    if isinstance(spec[0], str):
+        step = STEPS[name](copy.deepcopy(columns), **copy.deepcopy(options))
+    else:
+        step = Custom(copy.deepcopy(columns), clone(spec[0]))
     step._check_options()
     check_columns(columns)
     step._check_columns(columns)

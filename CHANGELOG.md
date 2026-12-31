@@ -14,7 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Column groups:** `'numeric'`, `'text'`, `'datetime'` or `'all'` instead of a list of columns.
 - **`clean_text` step:** the operations of `clean_string_columns()`, for new data too.
 - **Cyclical dates:** `create_datetime_features(cyclical=True)` and the `datetime` step give a sine and a cosine, so that December is next to January.
-- **`feature_engineering_tk.transformers`:** the operations that learn from data as scikit-learn transformers, for use in any scikit-learn pipeline: `Impute`, `IndicateMissing`, `CapOutliers`, `Scale`, `Log`, `Sqrt`, `Bin`, `OneHot`, `Ordinal`, `GroupRare`, `TargetEncode`, `Aggregate` and `Drop`. What they learned can be read, such as `limits_` and `categories_`.
+- **`feature_engineering_tk.transformers`:** the operations that learn from data as scikit-learn transformers, for use in any scikit-learn pipeline: `Impute`, `IndicateMissing`, `CapOutliers`, `Scale`, `Log`, `Sqrt`, `Power`, `Bin`, `OneHot`, `Ordinal`, `GroupRare`, `TargetEncode`, `FrequencyEncode`, `Aggregate` and `Drop`. What they learned can be read, such as `limits_` and `categories_`.
+- **Your own steps:** any scikit-learn transformer in a `FeaturePipeline`, as in `(PCA(2), ['a', 'b'])`.
+- **`describe()`:** a table of what each step of a pipeline learned.
+- **Filling by group:** `group_by` in the `impute` step, such as the median income of each city.
+- **`power` step and `create_power_transform()`:** the Yeo-Johnson transformation, which makes skewed columns more symmetric and accepts negative values.
+- **`frequency_encode` step:** how common each category is.
+- **`compact=True` in the `onehot` step:** one byte per value.
+- **Version check:** a saved pipeline warns when it is loaded with other versions of the libraries.
 - **More data quality checks:** `validate_data_quality()` also reports placeholders such as -999 or `N/A`, numbers stored as text, and categories that differ only in case or spaces.
 - A [roadmap](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/roadmap.md) for 3.3 to 4.0.
 
@@ -28,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `handle_missing_values()` with `'mean'` filled every gap with infinity if a column had one infinite value. It now raises `InfiniteValuesError`, also for `'median'`.
 - `handle_missing_values()` crashed when filling a nullable column of whole numbers with a fraction, and for the median or mode of sparse columns.
 - `scale_features()` crashed on sparse columns.
+- `handle_outliers(action='replace')` counted infinite values when it computed the median, which could replace outliers with infinity.
+- The `datetime` step read whole numbers in a column of Python objects, such as 20240115, as nanoseconds since 1970. It now raises `DataTypeError`, as it does for columns of numbers.
 - With pandas 1.5, `calculate_vif()`, reports and `convert_dtypes()` to `float` crashed on sparse columns.
 
 ### Changed

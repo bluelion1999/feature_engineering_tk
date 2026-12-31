@@ -552,7 +552,7 @@ class DataPreprocessor(FeatureEngineeringBase):
                     df_result[col] = to_floats(df_result[col])
 
                 if replace_with == 'median':
-                    df_result.loc[outlier_mask, col] = df_result[col].median()
+                    df_result.loc[outlier_mask, col] = df_result.loc[~is_infinite(df_result[col]), col].median()
                 elif replace_with == 'mean':
                     df_result.loc[outlier_mask, col] = df_result.loc[~outlier_mask, col].mean()
                 elif replace_with == 'nan':

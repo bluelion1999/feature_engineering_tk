@@ -7,7 +7,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from ._columns import is_boolean, is_date, is_extension, is_integer, require_floats
+from ._columns import holds_numbers, is_boolean, is_date, is_extension, is_integer, require_floats
 from ._encoders import (
     ObjectOrdinalEncoder,
     TextLabelEncoder,
@@ -15,7 +15,6 @@ from ._encoders import (
     _as_number,
     _as_objects,
     _as_text,
-    _holds_numbers,
 )
 from ._operations import DATETIME_PARTS, SCALERS, aggregation_name, datetime_features
 from .base import FeatureEngineeringBase
@@ -28,7 +27,7 @@ from .exceptions import (
     TransformerNotFittedError,
     ValidationError,
 )
-from .transformers import ColumnFunction, Log, Scale, Sqrt
+from .transformers import ColumnFunction, Log, Power, Scale, Sqrt
 from .utils import require_finite, require_list, require_single_values, validate_columns, validate_numeric_columns
 
 # Configure logging
@@ -140,7 +139,7 @@ class FeatureEngineer(FeatureEngineeringBase):
             num_classes = 0
             if len(non_null_values) > 0:
                 encoder.fit(non_null_values)
-                encoder.numeric = _holds_numbers(df_result.loc[non_null_mask, col])
+                encoder.numeric = holds_numbers(df_result.loc[non_null_mask, col])
                 if encoder.numeric:
                     # As text, 10 would come before 2
                     encoder.classes_ = np.array(sorted(encoder.classes_, key=_as_number), dtype=encoder.classes_.dtype)
@@ -248,7 +247,7 @@ class FeatureEngineer(FeatureEngineeringBase):
                     handle_unknown='ignore',
                     sparse_output=False
                 )
-                encoder.numeric = _holds_numbers(df_result[col])
+                encoder.numeric = holds_numbers(df_result[col])
                 encoders[f"{col}_onehot"] = encoder.fit(text)
             else:
                 logger.warning(f"Column '{col}' has no values, so no encoder is stored for it")
@@ -590,6 +589,26 @@ class FeatureEngineer(FeatureEngineeringBase):
             logger.warning(f"Skipping columns with negative values, which have no square root: {negative}")
         return self._add_function(Sqrt, [column for column in valid_cols if column not in negative], inplace)
 
+    def create_power_transform(self, columns: List[str], inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
+        """
+        Make skewed features more symmetric with the Yeo-Johnson transformation, as '{column}_power'.
+
+        Unlike the logarithm and the square root, it accepts negative values.
+
+        Args:
+            columns: List of columns to transform
+            inplace: If True, modifies internal dataframe. Default False.
+
+        Returns:
+            DataFrame with the transformed columns added
+
+        Raises:
+            ValidationError: If a column has no values, or needs scaling first
+            InfiniteValuesError: If a column has infinite values
+        """
+        require_list('columns', columns)
+        return self._add_function(Power, validate_numeric_columns(self.df, columns), inplace)
+
     def _add_function(self, function: Type[ColumnFunction], columns: List[str], inplace: bool) -> Any:
         """Add a column with a function of each column. A column that has the name of a new one is replaced."""
         df_result = self.df.copy()
@@ -633,7 +652,7 @@ class FeatureEngineer(FeatureEngineeringBase):
                 raise InvalidMethodError(feature, list(DATETIME_PARTS))
 
         if not is_date(df_result[column]):
-            if _holds_numbers(df_result[column]):
+            if holds_numbers(df_result[column]):
                 logger.warning(f"Column '{column}' holds numbers, which are read as nanoseconds since 1970. For years or "
                                "dates such as 20240115, convert it with pd.to_datetime() and a format or unit first.")
             try:

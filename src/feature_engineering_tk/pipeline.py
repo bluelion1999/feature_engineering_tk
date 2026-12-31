@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Tuple
 
 import pandas as pd
 
-from ._pipeline_steps import build_step, option_names, step_parameters, uses_group
+from ._pipeline_steps import build_step, option_names, step_parameters, uses_group, with_option
 from .transformers import DataFrameTransformer
 
 
@@ -18,8 +18,10 @@ class FeaturePipeline(DataFrameTransformer):
     Args:
         steps: List of (name, columns) or (name, columns, options), run in order.
             Names: impute, indicate_missing, cap_outliers, onehot, ordinal,
-            group_rare, target_encode, clean_text, scale, log, sqrt, bin, polynomial, ratio, aggregate, datetime,
-            flag, select, drop. Columns that no step uses pass through unchanged.
+            group_rare, target_encode, frequency_encode, clean_text, scale, log, sqrt, power, bin,
+            polynomial, ratio, aggregate, datetime, flag, select, drop.
+            A scikit-learn transformer can replace the name, as in (PCA(2), ['a', 'b']).
+            Columns that no step uses pass through unchanged.
             Instead of a list, columns can be 'numeric', 'text', 'datetime' or 'all': the
             columns of that kind which reach the step in training.
 
@@ -85,9 +87,7 @@ class FeaturePipeline(DataFrameTransformer):
             if key not in available or option not in option_names(steps[available[key].position]):
                 raise ValueError(f"Invalid parameter '{name}'. Valid parameters: {sorted(self.get_params())}")
             position = available[key].position
-            spec = steps[position]
-            given = spec[2] if len(spec) == 3 else {}
-            steps[position] = (spec[0], spec[1], {**given, option: value})
+            steps[position] = with_option(steps[position], option, value)
         self.steps = steps
         return self
 
@@ -95,17 +95,22 @@ class FeaturePipeline(DataFrameTransformer):
         if not isinstance(self.steps, list):
             raise TypeError(f"steps must be a list, got {type(self.steps).__name__}")
 
-        fitted = []
+        fitted, names = [], []
         # Built before any of them runs, so that mistakes show at once. Groups need the earlier steps' result
         built = [None if uses_group(spec) else build_step(spec) for spec in self.steps]
-        for spec, step in zip(self.steps, built):
+        for spec, step, name in zip(self.steps, built, step_parameters(self.steps)):
             step = step or build_step(spec, X)
             if step is None:
                 continue
             X = step._learn(X, y)
             fitted.append(step)
-        self.fitted_steps_ = fitted
+            names.append(name)
+        self.fitted_steps_, self.fitted_names_ = fitted, names
         return X
+
+    def _describe_all(self):
+        return [(name, column, text) for name, step in zip(self.fitted_names_, self.fitted_steps_)
+                for _, column, text in step._describe_all()]
 
     def _run(self, X: pd.DataFrame) -> pd.DataFrame:
         for step in self.fitted_steps_:

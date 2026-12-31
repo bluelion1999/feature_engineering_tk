@@ -8,6 +8,7 @@ from sklearn.base import clone
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import GridSearchCV, KFold, cross_val_score
 from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 from feature_engineering_tk import (
     ColumnNotFoundError,
@@ -60,6 +61,11 @@ ALL_STEPS = {
     'scale_robust': ('scale', ['age'], {'method': 'robust'}),
     'log': ('log', ['income', 'balance']),
     'sqrt': ('sqrt', ['income']),
+    'power': ('power', ['income', 'balance']),
+    'frequency_encode': ('frequency_encode', ['plan', 'city']),
+    'impute_group': ('impute', ['age'], {'group_by': 'plan'}),
+    'onehot_compact': ('onehot', ['plan'], {'compact': True}),
+    'custom': (StandardScaler(), ['income', 'balance']),
     'bin_quantile': ('bin', ['age']),
     'bin_uniform': ('bin', ['age'], {'bins': 4, 'strategy': 'uniform'}),
     'bin_labels': ('bin', ['age'], {'bins': [0, 30, 50, 100], 'labels': ['a', 'b', 'c']}),

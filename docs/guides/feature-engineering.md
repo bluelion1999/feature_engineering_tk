@@ -47,6 +47,7 @@ Label and ordinal encoding leave missing values missing. In ordinal encoding, a 
 engineer.scale_features(['age', 'salary'], method='standard')  # or 'minmax', 'robust'
 engineer.create_log_transform(['salary'])  # shifts columns that contain values <= 0
 engineer.create_sqrt_transform(['revenue'])  # skips columns with negative values
+engineer.create_power_transform(['revenue'])  # Yeo-Johnson: finds the best power, accepts negative values
 ```
 
 All three raise an error for a column with infinite values or without any values.

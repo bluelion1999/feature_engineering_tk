@@ -9,8 +9,8 @@ from feature_engineering_tk import statistical_utils, transformers
 API_PATH = Path(__file__).parent / 'api.md'
 
 TRANSFORMERS = [transformers.Impute, transformers.IndicateMissing, transformers.CapOutliers, transformers.Scale,
-                transformers.Log, transformers.Sqrt, transformers.Bin, transformers.OneHot, transformers.Ordinal,
-                transformers.GroupRare, transformers.TargetEncode, transformers.Aggregate, transformers.Drop]
+                transformers.Log, transformers.Sqrt, transformers.Power, transformers.Bin, transformers.OneHot, transformers.Ordinal,
+                transformers.GroupRare, transformers.TargetEncode, transformers.FrequencyEncode, transformers.Aggregate, transformers.Drop]
 CLASSES = [toolkit.DataAnalyzer, toolkit.TargetAnalyzer, toolkit.DataPreprocessor,
            toolkit.FeatureEngineer, toolkit.FeatureSelector, toolkit.FeaturePipeline, *TRANSFORMERS]
 FUNCTIONS = [toolkit.quick_analysis, toolkit.select_features_auto]

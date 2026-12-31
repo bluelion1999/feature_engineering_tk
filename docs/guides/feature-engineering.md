@@ -72,6 +72,41 @@ A ratio with a zero denominator is extremely large, because a tiny `epsilon` is 
 
 `create_flag_features()` takes one value or a function. To match several values, use a function: `lambda city: city in ('Oslo', 'Bergen')`.
 
+## Data that is ordered in time
+
+`create_time_features()` describes what happened before each row. Here, one row is a store on a day:
+
+```python
+import numpy as np
+import pandas as pd
+from feature_engineering_tk import create_time_features
+
+rng = np.random.default_rng(0)
+sales = pd.DataFrame({
+    'date': list(pd.date_range('2024-01-01', periods=60)) * 2,
+    'store': ['north'] * 60 + ['south'] * 60,
+    'sales': rng.normal(100, 15, 120),
+    'promo': rng.random(120) < 0.1,
+})
+
+features = create_time_features(
+    sales, ['sales'], time='date', group='store',
+    lags=[1, '7D'],               # sales_lag_1, sales_lag_7D
+    windows=['28D'],              # sales_mean_28D, sales_std_28D
+    functions=['mean', 'std'],
+    events=['promo'],             # promo_since_last, in days
+)
+```
+
+- **Only earlier rows count.** A row's own value and later rows are never used, not even for averages. So you can create the features first and split the data by time afterwards.
+- **Numbers count rows, text is a duration.** `lags=[1]` is the previous row, even if it is a month old. `lags=['7D']` is the row exactly 7 days earlier, and missing if there is none.
+- **Rows without history have missing values**, such as the first row of each store. Fill or remove them before fitting a model.
+- **Two rows of a group with the same time are an error**, because it isn't clear which is earlier. Combine them first, or add a column to `group`.
+
+**Predicting further ahead:** if you predict sales a week in advance, yesterday's sales aren't known yet. Then use only lags of 7 days or more, and no windows, because they include the last days.
+
+For new data, include enough earlier rows to fill the longest window, and keep only the new rows afterwards.
+
 ## Saving fitted encoders and scalers
 
 To apply the same steps to new data, use [`FeaturePipeline`](pipelines.md), which handles all of this for you.

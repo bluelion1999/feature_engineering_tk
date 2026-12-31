@@ -43,6 +43,7 @@ ZSCORE_THRESHOLD = 3.0
 
 # Transformations
 AGGREGATIONS = ['mean', 'median', 'std', 'var', 'min', 'max', 'sum', 'count', 'nunique']
+WINDOW_FUNCTIONS = ['mean', 'median', 'std', 'min', 'max', 'sum', 'count']
 BINNING_STRATEGIES = ['quantile', 'uniform']
 MISSING_INDICATOR_SUFFIX = '_was_missing'
 RATIO_EPSILON = 1e-8

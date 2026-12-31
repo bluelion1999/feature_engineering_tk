@@ -15,6 +15,7 @@ The [code map](code-map.md) shows how the modules depend on each other and which
 | `data_analysis.py` | `DataAnalyzer`, `quick_analysis()` |
 | `target_analyzer/` | `TargetAnalyzer`, assembled from one mixin per file |
 | `preprocessing.py` | `DataPreprocessor`, with its operation history |
+| `time_features.py` | `create_time_features()`: features from earlier rows |
 | `feature_engineering.py` | `FeatureEngineer`, with fitted `encoders` and `scalers` |
 | `feature_selection.py` | `FeatureSelector`, `select_features_auto()` |
 | `transformers.py` | Operations as scikit-learn transformers, their base classes and input checks |

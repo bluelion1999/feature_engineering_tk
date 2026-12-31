@@ -15,9 +15,9 @@ A module only imports from layers below its own.
 | 6 | `preprocessing`, `target_analyzer/core`, `target_analyzer/quality` |
 | 5 | `data_analysis`, `feature_engineering`, `feature_selection`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
 | 4 | `base`, `statistical_utils`, `target_analyzer/reporting`, `target_analyzer/visualization`, `transformers` |
-| 3 | `_encoders`, `_operations`, `utils` |
+| 3 | `_operations`, `utils` |
 | 2 | `_columns` |
-| 1 | `constants`, `exceptions` |
+| 1 | `_encoders`, `constants`, `exceptions` |
 
 ## Dependencies
 
@@ -59,7 +59,8 @@ Look here before writing a helper.
 | `is_object()` | `_columns` | `preprocessing`, `target_analyzer/visualization`, `transformers` |
 | `is_category()` | `_columns` | `data_analysis`, `preprocessing`, `transformers`, `utils` |
 | `is_extension()` | `_columns` | `feature_engineering`, `preprocessing`, `target_analyzer/visualization` |
-| `value_kind()` | `_columns` | `_encoders`, `data_analysis`, `preprocessing`, `target_analyzer/visualization` |
+| `value_kind()` | `_columns` | `data_analysis`, `preprocessing`, `target_analyzer/visualization` |
+| `holds_numbers()` | `_columns` | `_pipeline_steps`, `feature_engineering` |
 | `countable()` | `_columns` | `data_analysis`, `preprocessing`, `target_analyzer/quality`, `target_analyzer/statistical`, `target_analyzer/suggestions`, `utils` |
 | `is_infinite()` | `_columns` | `_operations`, `data_analysis`, `preprocessing`, `target_analyzer/statistical`, `utils` |
 | `without_infinite()` | `_columns` | `data_analysis`, `target_analyzer/visualization` |

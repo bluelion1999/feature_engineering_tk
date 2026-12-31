@@ -132,7 +132,7 @@ for _method in ('iqr', 'zscore'):
 
 STEPS = {
     'impute': {}, 'indicate_missing': {}, 'cap_outliers': {}, 'onehot': {}, 'ordinal': {}, 'group_rare': {},
-    'target_encode': {}, 'scale': {}, 'log': {}, 'sqrt': {}, 'bin': {}, 'polynomial': {},
+    'target_encode': {}, 'scale': {}, 'log': {}, 'sqrt': {}, 'power': {}, 'frequency_encode': {}, 'bin': {}, 'polynomial': {},
     'clean_text': {}, 'select': {'method': 'variance'},
     'aggregate': {'group_by': 'g'}, 'datetime': {}, 'flag': {'condition': 1}, 'drop': {},
 }

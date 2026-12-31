@@ -124,6 +124,11 @@ def value_kind(values: pd.Series) -> str:
     return pd.api.types.infer_dtype(to_dense(values).dropna().astype(object), skipna=True)
 
 
+def holds_numbers(values: pd.Series) -> bool:
+    """Check whether a column's values are numbers, whatever its dtype. Text such as '1' is not."""
+    return value_kind(values) in ('integer', 'floating', 'mixed-integer-float')
+
+
 def holds_dates(values: pd.Series) -> bool:
     """Check for dates, times or durations, also in a column of Python objects."""
     return (getattr(values.dtype, 'kind', 'O') in 'mM'

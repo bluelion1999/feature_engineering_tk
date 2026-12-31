@@ -121,7 +121,32 @@ joblib.dump(model, 'model.joblib')
 joblib.load('model.joblib').predict(X_test)
 ```
 
-Only load files you trust, and load them with the same package versions that saved them. A `flag` condition written as a `lambda` can't be saved; use a named function or a plain value.
+Only load files you trust, and load them with the same package versions that saved them. You get a warning if they differ. A `flag` condition written as a `lambda` can't be saved; use a named function or a plain value.
+
+## Your own steps
+
+A step can be any scikit-learn transformer instead of a name. Columns in its result replace those with the same name, and its other inputs are removed:
+
+```python
+from sklearn.decomposition import PCA
+
+own_steps = FeaturePipeline([
+    ('impute', ['age', 'income'], {'strategy': 'median'}),
+    ('scale', ['age', 'income']),
+    (PCA(1), ['age', 'income']),
+])
+print(own_steps.fit_transform(X_train).columns.tolist())
+```
+
+The transformer must return a DataFrame with the same rows, or have scikit-learn's `set_output()`. The pipeline fits a copy of it. Its options can be tuned under the name of its class, such as `pca__n_components`.
+
+## What the steps learned
+
+`describe()` lists it in a table, with one row per step and column:
+
+```python
+print(own_steps.describe())
+```
 
 ## One operation on its own
 
@@ -136,22 +161,24 @@ small_model = make_pipeline(Scale(['income'], method='robust'), LogisticRegressi
 small_model.fit(X_train[['income']].fillna(0), y_train)
 ```
 
-There are `Impute`, `IndicateMissing`, `CapOutliers`, `Scale`, `Log`, `Sqrt`, `Bin`, `OneHot`, `Ordinal`, `GroupRare`, `TargetEncode`, `Aggregate` and `Drop`. They have the options of the steps below. After `fit()` you can read what they learned, such as `limits_` and `categories_`; the [API reference](../api.md) lists it.
+There are `Impute`, `IndicateMissing`, `CapOutliers`, `Scale`, `Log`, `Sqrt`, `Power`, `Bin`, `OneHot`, `Ordinal`, `GroupRare`, `TargetEncode`, `FrequencyEncode`, `Aggregate` and `Drop`. They have the options of the steps below. After `fit()` you can read what they learned, such as `limits_` and `categories_`; the [API reference](../api.md) lists it.
 
 ## Steps
 
 | Step | Does | Options (default) |
 |---|---|---|
-| `impute` | Fill missing values | `strategy`: median, mean, mode, fill_value (median); `fill_value` |
+| `impute` | Fill missing values | `strategy`: median, mean, mode, fill_value (median); `fill_value`; `group_by`: columns that define groups with their own median or mean |
 | `indicate_missing` | Mark missing values in a new column | `suffix` (`_was_missing`) |
 | `cap_outliers` | Limit extreme values | `method`: iqr, zscore (iqr); `multiplier` (1.5); `threshold` (3.0) |
-| `onehot` | One column per category | `drop_first` (False); `dummy_na` (False); `prefix`: names by column |
+| `onehot` | One column per category | `drop_first` (False); `dummy_na` (False); `prefix`: names by column; `compact` (False): one byte per value |
 | `ordinal` | Number the categories | `categories`: ordered list by column (sorted) |
 | `group_rare` | Replace uncommon categories | `min_share` of the rows (0.01); `other`: their new name (`'other'`) |
 | `target_encode` | Average target of the category | `smoothing` (10); `folds` (5); `task`: auto, classification, regression (auto); `random_state` (42) |
+| `frequency_encode` | Share of the training rows with the category | None |
 | `clean_text` | Make spelling consistent, so `'NYC '` and `'nyc'` are one category | `operations`: strip, lower, upper, title, remove_punctuation, remove_digits, remove_extra_spaces (strip, lower) |
 | `scale` | Put columns on a common scale | `method`: standard, minmax, robust (standard) |
 | `log`, `sqrt` | Transform into a new column | None |
+| `power` | Make a skewed column more symmetric, in a new column. Accepts negative values | None |
 | `bin` | Group numbers into bins | `bins`: count or edges (5); `strategy`: quantile, uniform (quantile); `labels` |
 | `polynomial` | Powers and products | `degree`: 2 or 3 (2); `interaction_only` (False) |
 | `ratio` | Divide the first column by the second | `name`; `epsilon` (1e-8) |
@@ -161,6 +188,7 @@ There are `Impute`, `IndicateMissing`, `CapOutliers`, `Scale`, `Log`, `Sqrt`, `B
 | `select` | Keep the most useful columns | `method`: importance, correlation, variance (importance); `k` (10); `threshold` (0.7 for correlation, 0 for variance); `task`: auto, classification, regression (auto); `random_state` (42) |
 | `drop` | Remove columns | None |
 
+- `power` uses the Yeo-Johnson transformation. Put a `scale` step before it for columns far from 0, such as years.
 - `bin` returns bin numbers, unless you pass `labels`.
 - Text dates need a `format`, such as `'%d/%m/%Y'`. Otherwise pandas guesses it from each batch, and `01/02` could change meaning.
 - `aggregate` with `sum` or `count` describes the training data, not the new data.
@@ -171,8 +199,8 @@ There are `Impute`, `IndicateMissing`, `CapOutliers`, `Scale`, `Log`, `Sqrt`, `B
 |---|---|
 | A missing column | `ColumnNotFoundError` |
 | Extra columns | Left out, with a warning |
-| A category not seen in training | All zeros for `onehot`, -1 for `ordinal`, the overall average for `target_encode`, with a warning. `'other'` for `group_rare` |
-| A group not seen in training | Missing, with a warning |
+| A category not seen in training | All zeros for `onehot`, -1 for `ordinal`, 0 for `frequency_encode`, the overall average for `target_encode`, with a warning. `'other'` for `group_rare` |
+| A group not seen in training | Missing for `aggregate`, the value of all rows for `impute`, with a warning |
 | Values below what `log` or `sqrt` can handle | Missing, with a warning |
 | Infinite numbers | `InfiniteValuesError` from `scale`. In training, from every step that learns from numbers, except `cap_outliers` with `iqr` |
 | Numbers beyond the training range | The first or last bin, or missing if you gave the edges |

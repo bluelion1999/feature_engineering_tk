@@ -102,6 +102,7 @@ Create it with `FeatureEngineer(df)`.
 - **`create_binning(column, bins, labels=None, strategy='quantile', inplace=False)`**: Bin continuous features into discrete intervals.
 - **`create_log_transform(columns, inplace=False)`**: Apply log transformation to features.
 - **`create_sqrt_transform(columns, inplace=False)`**: Apply square root transformation to features.
+- **`create_power_transform(columns, inplace=False)`**: Make skewed features more symmetric with the Yeo-Johnson transformation, as '{column}_power'.
 - **`create_datetime_features(column, features=None, inplace=False, cyclical=False)`**: Extract datetime features from a datetime column.
 - **`create_aggregations(group_by, agg_column, agg_funcs=None, inplace=False)`**: Create aggregation features based on grouping.
 - **`create_ratio_features(numerator, denominator, name=None, epsilon=1e-08, inplace=False)`**: Create ratio features from two numeric columns.
@@ -136,6 +137,7 @@ Create it with `FeaturePipeline(steps)`.
 - **`fit_transform(X, y=None)`**: Learn from training data and return it transformed.
 - **`transform(X)`**: Apply what was learned to data.
 - **`get_feature_names_out(input_features=None)`**: Get the names of the columns that transform returns.
+- **`describe()`**: List what was learned from the training data, in words.
 - **`get_params(deep=True)`**: Get the parameters: the steps and, if deep, every step's options.
 - **`set_params(**params)`**: Set the steps, or single options of a step. Call fit again afterwards.
 
@@ -143,17 +145,20 @@ Create it with `FeaturePipeline(steps)`.
 
 Fill missing values.
 
-Create it with `Impute(columns, strategy='median', fill_value=None)`.
+Create it with `Impute(columns, strategy='median', fill_value=None, group_by=None)`.
 
 Options:
 
 - `columns`: The columns to fill, or a group such as 'numeric'
 - `strategy`: 'median', 'mean', 'mode' (the most common value) or 'fill_value'
 - `fill_value`: The value to use with strategy='fill_value'
+- `group_by`: The column or columns that define groups. Each group then gets its own median or mean. New groups, and those without any values, get the one of all rows
 
 Learned by `fit()`:
 
 - `values_`: What each column is filled with
+- `groups_`: The groups, as one tuple of values each
+- `group_values_`: What each column is filled with by group, in the order of groups_
 
 ## IndicateMissing
 
@@ -222,6 +227,20 @@ Options:
 
 - `columns`: The columns to use, or 'numeric' for all numeric columns
 
+## Power
+
+Make skewed numeric columns more symmetric with the Yeo-Johnson transformation, as '{column}_power'.
+
+Create it with `Power(columns)`.
+
+Options:
+
+- `columns`: The columns to use, or 'numeric' for all numeric columns
+
+Learned by `fit()`:
+
+- `powers_`: The power of each column. 1 changes nothing, and 0 is a logarithm
+
 ## Bin
 
 Add the number of the interval that each value is in, as '{column}_binned'.
@@ -243,7 +262,7 @@ Learned by `fit()`:
 
 Replace each column with one column of 0 and 1 per category.
 
-Create it with `OneHot(columns, drop_first=False, dummy_na=False, prefix=None)`.
+Create it with `OneHot(columns, drop_first=False, dummy_na=False, prefix=None, compact=False)`.
 
 Options:
 
@@ -251,6 +270,7 @@ Options:
 - `drop_first`: Leave out each column's first category
 - `dummy_na`: Add a column for missing values
 - `prefix`: What the new names start with, by column. The default is the column's name
+- `compact`: Use one byte per value instead of eight
 
 Learned by `fit()`:
 
@@ -306,6 +326,21 @@ Learned by `fit()`:
 - `overall_`: The overall average, one per new column
 - `categories_`: The categories of each column
 - `averages_`: The averages of each column's categories. The last row is for missing values
+
+## FrequencyEncode
+
+Replace each category with its share of the training rows, as '{column}_frequency'.
+
+Create it with `FrequencyEncode(columns)`.
+
+Options:
+
+- `columns`: The columns to encode, or 'text' for all text columns
+
+Learned by `fit()`:
+
+- `categories_`: The categories of each column
+- `shares_`: The share of each category. The last one is for missing values
 
 ## Aggregate
 

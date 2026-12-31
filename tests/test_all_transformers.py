@@ -18,7 +18,7 @@ from feature_engineering_tk._pipeline_steps import STEPS
 OPTIONS = {'aggregate': {'group_by': 'city'}, 'flag': {'condition': 1}, 'datetime': {'features': ['month']},
            'impute': {'strategy': 'mode'}, 'select': {'method': 'variance'}}
 COLUMNS = {'onehot': ['city'], 'ordinal': ['city'], 'group_rare': ['city'], 'clean_text': ['city'],
-           'target_encode': ['city'], 'datetime': ['day'], 'ratio': ['a', 'b'], 'polynomial': ['a', 'b']}
+           'target_encode': ['city'], 'frequency_encode': ['city'], 'datetime': ['day'], 'ratio': ['a', 'b'], 'polynomial': ['a', 'b']}
 
 
 @pytest.fixture

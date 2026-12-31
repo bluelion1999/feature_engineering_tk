@@ -35,6 +35,20 @@ from .exceptions import InsufficientDataError
 logger = logging.getLogger(__name__)
 
 
+def _known_values(data: Any) -> np.ndarray:
+    """Return the values that are not missing, as an array of numbers."""
+    values = np.asarray(data)
+    if values.dtype.kind not in 'fiu':
+        # Nullable columns with missing values, columns of objects, and booleans, which scipy can't subtract
+        values = pd.Series(values.ravel()).astype('Float64').to_numpy(dtype=float, na_value=np.nan)
+    return values[~np.isnan(values)]
+
+
+def _is_constant(values: np.ndarray) -> bool:
+    # Rounding can leave constant values with a tiny variance
+    return len(values) > 1 and values.min() == values.max()
+
+
 # =====================================================
 # ASSUMPTION VALIDATION FUNCTIONS
 # =====================================================
@@ -80,8 +94,7 @@ def check_normality(data: Union[np.ndarray, pd.Series],
         True
     """
     # Convert to numpy array and remove NaN
-    data_clean = np.asarray(data)
-    data_clean = data_clean[~np.isnan(data_clean)]
+    data_clean = _known_values(data)
 
     n = len(data_clean)
 
@@ -215,7 +228,7 @@ def check_homogeneity_of_variance(groups: List[Union[np.ndarray, pd.Series]],
         True
     """
     # Clean groups (remove NaN)
-    groups_clean = [np.asarray(g)[~np.isnan(np.asarray(g))] for g in groups]
+    groups_clean = [_known_values(g) for g in groups]
 
     # Check if we have at least 2 groups
     if len(groups_clean) < 2:
@@ -295,7 +308,7 @@ def validate_sample_size(groups: Union[List[Union[np.ndarray, pd.Series]], np.nd
         groups = [groups]
 
     # Get sizes (after removing NaN)
-    actual_sizes = [len(np.asarray(g)[~np.isnan(np.asarray(g))]) for g in groups]
+    actual_sizes = [len(_known_values(g)) for g in groups]
 
     # Determine recommended minimum based on test type
     if test_type in ['anova', 'ttest']:
@@ -352,8 +365,8 @@ def check_chi2_expected_frequencies(contingency_table: Union[np.ndarray, pd.Data
         >>> print(result['valid'])
         True
     """
-    # Convert to numpy array
-    table = np.asarray(contingency_table)
+    # As floats, because the products below can be too large for small integer types
+    table = np.asarray(contingency_table, dtype=float)
 
     if table.ndim != 2:
         raise ValueError("Contingency table must be 2-dimensional")
@@ -420,8 +433,7 @@ def welch_anova(groups: List[Union[np.ndarray, pd.Series]]) -> Dict[str, float]:
         >>> print(result['df_between'])
         1.0
     """
-    arrays = [np.asarray(g, dtype=float) for g in groups]
-    groups_clean = [g[~np.isnan(g)] for g in arrays]
+    groups_clean = [_known_values(g).astype(float) for g in groups]
 
     if len(groups_clean) < 2:
         raise ValueError("Welch's ANOVA needs at least 2 groups")
@@ -513,10 +525,8 @@ def cohens_d(group1: Union[np.ndarray, pd.Series],
         'medium'
     """
     # Clean data
-    g1 = np.asarray(group1)
-    g2 = np.asarray(group2)
-    g1_clean = g1[~np.isnan(g1)]
-    g2_clean = g2[~np.isnan(g2)]
+    g1_clean = _known_values(group1)
+    g2_clean = _known_values(group2)
 
     # Calculate means
     mean1 = np.mean(g1_clean)
@@ -534,6 +544,9 @@ def cohens_d(group1: Union[np.ndarray, pd.Series],
     else:
         # Use SD of group 1 (control group)
         denominator = np.std(g1_clean, ddof=1)
+
+    if _is_constant(g1_clean) and (not pooled or _is_constant(g2_clean)):
+        denominator = 0.0
 
     # Calculate Cohen's d
     if denominator == 0:
@@ -605,7 +618,7 @@ def eta_squared(groups: List[Union[np.ndarray, pd.Series]],
     """
     # Calculate from raw data if groups provided
     if groups is not None:
-        groups_clean = [np.asarray(g)[~np.isnan(np.asarray(g))] for g in groups]
+        groups_clean = [_known_values(g) for g in groups]
         all_data = np.concatenate(groups_clean)
 
         # Calculate SS_between and SS_total
@@ -614,7 +627,7 @@ def eta_squared(groups: List[Union[np.ndarray, pd.Series]],
         ss_total = np.sum((all_data - grand_mean) ** 2)
 
         # Calculate eta-squared
-        if ss_total == 0:
+        if ss_total == 0 or _is_constant(all_data):
             eta_sq = np.nan
         else:
             eta_sq = ss_between / ss_total
@@ -930,8 +943,7 @@ def calculate_mean_ci(data: Union[np.ndarray, pd.Series],
         Mean: 99.23 [95.12, 103.34]
     """
     # Clean data
-    data_clean = np.asarray(data)
-    data_clean = data_clean[~np.isnan(data_clean)]
+    data_clean = _known_values(data)
 
     n = len(data_clean)
     if n < 2:
@@ -1076,8 +1088,7 @@ def bootstrap_ci(data: Union[np.ndarray, pd.Series],
         Median: 99.50 [95.20, 103.80]
     """
     # Clean data
-    data_clean = np.asarray(data)
-    data_clean = data_clean[~np.isnan(data_clean)]
+    data_clean = _known_values(data)
 
     if len(data_clean) < 2:
         stat_value = statistic_func(data_clean) if len(data_clean) == 1 else np.nan

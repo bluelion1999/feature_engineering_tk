@@ -14,6 +14,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Box plots of columns that don't hold numbers failed with an unclear error and left an empty figure open. They now raise `DataTypeError`.
   - Violin plots crashed when rows shared index labels.
   - A feature without any values gives a warning and `None` instead of an empty plot.
+- **Wrong results:**
+  - `calculate_vif()` returned about 1 for strongly related columns if another column held very large numbers, such as timestamps. It also reported constant decimals, such as 0.1, instead of leaving them out.
+  - One infinite value kept the z-score method from finding any outliers in its column. Infinite values are now outliers themselves.
+  - `FeatureSelector` treated a target column named `0` as no target, and returned it as a feature.
+  - `analyze_class_distribution()` counted categories that don't occur, so balanced classes were reported as severely imbalanced.
+  - Constant text features got a p-value of 1 with a class target, which weakened the corrected p-values of other features. They now have no p-value, like constant numbers.
+  - Effect sizes of constant data were called "large". They are now "undefined".
+  - `check_chi2_expected_frequencies()` was wrong for large counts in 32-bit tables.
+  - `quick_analysis()` said there were no categorical columns if they had more than 50 distinct values.
+- **Lost data:**
+  - `clean_string_columns()` removed accented and non-Latin letters together with punctuation if `pyarrow` was installed, and always removed combining marks such as Hindi vowel signs.
+  - `convert_dtypes()` to `'str'` turned missing values into the text `'nan'` before pandas 3.
+  - `apply_custom_function(new_column=0)` replaced the original column.
+  - `TargetAnalyzer` left out boolean features with the newest scipy, nullable features with pandas 1.5, and features that share their name with the index.
+  - `analyze_mutual_information()` returned nothing if one feature had an infinite value, or for some types of class label. It now leaves out only that feature.
+  - The `impute` step left values missing if a category column was complete in training and had no values in the new data.
+- **Crashes:**
+  - `impute` and other numeric pipeline steps, on True/False columns with a missing value.
+  - `create_flag_features()` and the `flag` step, on missing values in nullable and text columns.
+  - Outlier detection and `plot_distributions()`, if the given columns include text or True/False. They are now skipped with a warning.
+  - `create_datetime_features()`, `create_flag_features()`, `create_aggregations()`, `encode_categorical_ordinal()` and the `aggregate` step, for column names that are numbers.
+  - Stored label encoders for dates, `create_log_transform()` and `create_sqrt_transform()` for nullable columns without values, feature selection with nullable numbers in pandas 1.5, and reports for a target with both text and number labels.
+  - `TargetAnalyzer` methods, for unknown names in `feature_columns`. They are now skipped with a warning.
+- **Mistakes that went unnoticed:**
+  - `encode_categorical_onehot()` raises `ValidationError` if a new column would have the name of another column.
+  - `filter_rows()` raises `TypeError` if the condition isn't True or False, such as 0 and 1.
+  - `create_datetime_features()` warns when a column holds numbers, because 20240115 is read as a moment in 1970.
 - **Two warnings from pandas 3.1** about features that pandas will remove, in `create_datetime_features()` and `TargetAnalyzer`. Columns of dictionaries or lists are now tested against a class target by their text.
 
 ## [3.2.0] - 2026-12-30

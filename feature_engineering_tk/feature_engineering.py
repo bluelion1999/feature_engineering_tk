@@ -56,6 +56,20 @@ def _without_overflow(df: pd.DataFrame, columns: List[str]) -> List[pd.Series]:
     return widened
 
 
+def flag_values(values: pd.Series, condition: Any) -> pd.Series:
+    """Return 1 where a value matches the condition, a value or a function, and 0 elsewhere."""
+    if not callable(condition):
+        return ((values == condition) & values.notna()).astype(int)
+    if (values.isna().any() and pd.api.types.is_extension_array_dtype(values)
+            and not pd.api.types.is_datetime64_any_dtype(values)):
+        # A comparison with pd.NA has no truth value, unlike one with NaN
+        values = values.astype(object).where(values.notna(), np.nan)
+    matches = values.apply(condition)
+    if matches.isna().any():
+        matches = matches.astype(object).where(matches.notna(), False)
+    return matches.astype(int)
+
+
 class FeatureEngineer(FeatureEngineeringBase):
     """
     Feature engineering class for transforming and creating features.
@@ -112,7 +126,11 @@ class FeatureEngineer(FeatureEngineeringBase):
             encoder = TextLabelEncoder()
             non_null_mask = df_result[col].notna()
             has_nan = not non_null_mask.all()
-            non_null_values = df_result.loc[non_null_mask, col].astype(str)
+            non_null_values = df_result.loc[non_null_mask, col]
+            if getattr(non_null_values.dtype, 'kind', None) in ('M', 'm'):
+                # As objects, dates are written the way the stored encoder writes them
+                non_null_values = non_null_values.astype(object)
+            non_null_values = non_null_values.astype(str)
 
             num_classes = 0
             if len(non_null_values) > 0:
@@ -178,6 +196,9 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         Returns:
             DataFrame with one-hot encoded columns
+
+        Raises:
+            ValidationError: If a new column would have the name of another column
         """
         if not isinstance(columns, list):
             raise TypeError("columns must be a list")
@@ -190,6 +211,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         # Use shared validation utility
         valid_cols = validate_columns(df_result, columns)
 
+        encoders = {}
         for col in valid_cols:
             unique_count = df_result[col].nunique()
             if unique_count > self.HIGH_CARDINALITY_WARNING_THRESHOLD:
@@ -204,6 +226,12 @@ class FeatureEngineer(FeatureEngineeringBase):
                 dtype=int
             )
 
+            taken = list(df_result.columns.drop(col)) + list(dummies.columns)
+            clashes = [name for name in dummies.columns if taken.count(name) > 1]
+            if clashes:
+                raise ValidationError(f"Encoding column '{col}' would repeat the column names {clashes}. "
+                                      "Rename those columns, or pass another prefix.")
+
             # get_dummies() defines the returned columns. The encoder stored for
             # save_transformers() is given the same categories in the same order,
             # so that it reproduces them.
@@ -211,7 +239,7 @@ class FeatureEngineer(FeatureEngineeringBase):
             categories = [str(value) for value in pd.Categorical(df_result[col]).categories]
             if dummy_na:
                 categories.append('nan')
-            self.encoders.pop(f"{col}_onehot", None)
+            encoders[f"{col}_onehot"] = None
             if categories:
                 encoder = TextOneHotEncoder(
                     categories=[np.array(categories, dtype=object)],
@@ -220,13 +248,18 @@ class FeatureEngineer(FeatureEngineeringBase):
                     sparse_output=False
                 )
                 encoder.numeric = _holds_numbers(df_result[col])
-                self.encoders[f"{col}_onehot"] = encoder.fit(text)
+                encoders[f"{col}_onehot"] = encoder.fit(text)
             else:
                 logger.warning(f"Column '{col}' has no values, so no encoder is stored for it")
 
             df_result = pd.concat([df_result, dummies], axis=1)
             df_result = df_result.drop(columns=[col])
             logger.info(f"One-hot encoded column '{col}' into {len(dummies.columns)} columns")
+
+        for name, encoder in encoders.items():
+            self.encoders.pop(name, None)
+            if encoder is not None:
+                self.encoders[name] = encoder
 
         if inplace:
             self.df = df_result
@@ -257,7 +290,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         df_result = self.df if inplace else self.df.copy()
 
         # Use shared validation utility
-        valid_cols = validate_columns(df_result, column)
+        valid_cols = validate_columns(df_result, [column])
         if not valid_cols:
             return df_result if not inplace else self
 
@@ -561,7 +594,7 @@ class FeatureEngineer(FeatureEngineeringBase):
                                f"Those rows are NaN in '{col}_log'.")
                 values = values.mask(below_all)
             min_val = values.min()
-            if min_val <= 0:
+            if pd.notna(min_val) and min_val <= 0:
                 offset = abs(min_val) + 1
                 df_result[f"{col}_log"] = np.log(values + offset)
                 logger.info(f"Log transformed column '{col}' with offset {offset}")
@@ -596,7 +629,7 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         for col in valid_cols:
             min_val = df_result[col].min()
-            if min_val < 0:
+            if pd.notna(min_val) and min_val < 0:
                 logger.warning(f"Column '{col}' contains negative values, skipping")
                 continue
 
@@ -629,7 +662,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         df_result = self.df if inplace else self.df.copy()
 
         # Use shared validation utility
-        valid_cols = validate_columns(df_result, column)
+        valid_cols = validate_columns(df_result, [column])
         if not valid_cols:
             return df_result if not inplace else self
 
@@ -657,6 +690,9 @@ class FeatureEngineer(FeatureEngineeringBase):
                 raise InvalidMethodError(feature, list(feature_extractors))
 
         if not pd.api.types.is_datetime64_any_dtype(df_result[column]):
+            if _holds_numbers(df_result[column]):
+                logger.warning(f"Column '{column}' holds numbers, which are read as nanoseconds since 1970. For years or "
+                               "dates such as 20240115, convert it with pd.to_datetime() and a format or unit first.")
             try:
                 df_result[column] = pd.to_datetime(df_result[column])
             except Exception as e:
@@ -698,7 +734,7 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         df_result = self.df if inplace else self.df.copy()
 
-        if isinstance(group_by, str):
+        if not isinstance(group_by, list):
             group_by = [group_by]
 
         # Use shared validation utilities
@@ -803,7 +839,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         df_result = self.df if inplace else self.df.copy()
 
         # Use shared validation utility
-        valid_cols = validate_columns(df_result, column)
+        valid_cols = validate_columns(df_result, [column])
         if not valid_cols:
             return df_result if not inplace else self
 
@@ -811,10 +847,7 @@ class FeatureEngineer(FeatureEngineeringBase):
             flag_name = f"{column}_flag"
 
         try:
-            if callable(condition):
-                df_result[flag_name] = df_result[column].apply(condition).astype(int)
-            else:
-                df_result[flag_name] = (df_result[column] == condition).astype(int)
+            df_result[flag_name] = flag_values(df_result[column], condition)
             logger.info(f"Created flag feature '{flag_name}'")
         except Exception as e:
             logger.error(f"Error creating flag feature: {e}")

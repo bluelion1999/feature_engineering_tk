@@ -24,7 +24,7 @@ from .exceptions import (
     InvalidStrategyError,
     ValidationError,
 )
-from .feature_engineering import FeatureEngineer
+from .feature_engineering import FeatureEngineer, flag_values
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +47,9 @@ def _floats(X: pd.DataFrame, column: str) -> pd.Series:
     if values.isna().all():  # pandas gives a column of None the object dtype
         return pd.Series(np.nan, index=X.index, dtype=float)
     if pd.api.types.is_object_dtype(values):
-        values = pd.Series([np.nan if pd.isna(value) else value for value in values], index=X.index)
+        # True and False become objects as soon as one of them is missing
+        values = pd.Series([np.nan if pd.isna(value) else float(value) if isinstance(value, (bool, np.bool_)) else value
+                            for value in values], index=X.index)
     if not pd.api.types.is_numeric_dtype(values) or pd.api.types.is_complex_dtype(values):
         raise DataTypeError(column, 'numeric', str(X[column].dtype))
     if pd.api.types.is_extension_array_dtype(values):
@@ -186,7 +188,7 @@ class Impute(Step):
                 value = getattr(_known_floats(X, column), self.strategy)()
                 numeric = True
             self.values[column] = value
-            self.dtypes[column] = float if numeric else self._fill(X[column], value).dtype
+            self.dtypes[column] = float if numeric else self._filled_dtype(X[column], value)
 
     def apply(self, X):
         replaced = {}
@@ -199,6 +201,13 @@ class Impute(Step):
             else:
                 replaced[column] = self._fill(X[column], value)
         return Changes(replaced=replaced)
+
+    @classmethod
+    def _filled_dtype(cls, values: pd.Series, value: Any) -> Any:
+        filled = cls._fill(values, value)
+        if isinstance(filled.dtype, pd.CategoricalDtype) and value not in filled.cat.categories:
+            filled = filled.cat.add_categories([value])  # nothing was missing in training
+        return filled.dtype
 
     @staticmethod
     def _fill(values: pd.Series, value: Any) -> pd.Series:
@@ -622,9 +631,9 @@ class Aggregate(Step):
     def __init__(self, columns: List[str], group_by: Union[str, List[str], None] = None,
                  agg_funcs: Optional[List[str]] = None):
         super().__init__(columns)
-        if not group_by:
+        if group_by is None or hasattr(group_by, '__len__') and len(group_by) == 0:
             raise ValidationError("'aggregate' needs group_by, the column or columns to group rows by")
-        self.group_by = [group_by] if isinstance(group_by, str) else list(group_by)
+        self.group_by = list(group_by) if pd.api.types.is_list_like(group_by) else [group_by]
         self.agg_funcs = ['mean', 'std'] if agg_funcs is None else agg_funcs
         if not isinstance(self.agg_funcs, list) or not self.agg_funcs:
             raise ValidationError("agg_funcs must be a list with at least one function name")
@@ -712,14 +721,10 @@ class Flag(Step):
     def apply(self, X):
         new = {}
         for column in self.columns:
-            if callable(self.condition):
-                values = X[column]
-                if values.isna().all():  # None would fail comparisons that NaN allows
-                    values = pd.Series(np.nan, index=X.index)
-                matches = values.apply(self.condition)
-            else:
-                matches = (X[column] == self.condition) & X[column].notna()
-            new[self.flag_name or f"{column}_flag"] = matches.astype(int)
+            values = X[column]
+            if callable(self.condition) and values.isna().all():  # None would fail comparisons that NaN allows
+                values = pd.Series(np.nan, index=X.index)
+            new[self.flag_name or f"{column}_flag"] = flag_values(values, self.condition)
         return Changes(new=new)
 
 

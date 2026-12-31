@@ -39,7 +39,7 @@ The remaining examples each return a new DataFrame.
 ## Values and rows
 
 ```python
-# Strategies: drop, mean, median, mode, ffill, bfill, interpolate, fill_value
+# Strategies: drop, mean, median, mode, forward_fill, backward_fill, interpolate, fill_value
 preprocessor.handle_missing_values(strategy='mean', columns=['income'])
 preprocessor.create_missing_indicators(['age'])  # adds age_was_missing
 

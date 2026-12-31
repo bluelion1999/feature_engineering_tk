@@ -31,7 +31,7 @@ def _curvature(x: pd.Series, y: pd.Series) -> Optional[Dict[str, float]]:
     pairs = pd.DataFrame({'x': x, 'y': y}).astype(float).replace([np.inf, -np.inf], np.nan).dropna()
     x_values, y_values = pairs['x'].to_numpy(), pairs['y'].to_numpy()
     n = len(pairs)
-    if n <= 20 or len(np.unique(x_values)) < 3 or y_values.std() == 0:
+    if n <= 20 or len(np.unique(x_values)) < 3 or y_values.min() == y_values.max():
         return None
 
     x_values = (x_values - x_values.mean()) / x_values.std()
@@ -378,7 +378,7 @@ class SuggestionsMixin:
 
         if self.task == 'classification':
             imbalance_info = self.get_class_imbalance_info()
-            is_imbalanced = not imbalance_info['is_balanced']
+            is_imbalanced = not imbalance_info.get('is_balanced', True)  # empty if no target value is known
             is_binary = task_info.get('class_count', 0) == 2
 
             # Tree-based models

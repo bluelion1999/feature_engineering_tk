@@ -14,13 +14,12 @@ from typing import List, Optional
 from scipy import stats
 
 from ..exceptions import DataTypeError, InvalidMethodError
-from ..utils import validate_columns, without_infinite
+from ..utils import NUMBER_KINDS, validate_columns, value_kind, without_infinite
 
 # Configure logging
 logger = logging.getLogger(__name__)
 
-# What pandas' infer_dtype() calls columns that have quartiles. Booleans and text have none
-NUMBER_KINDS = ('integer', 'floating', 'mixed-integer-float', 'decimal')
+# What value_kind() returns for columns that have quartiles. Booleans and text have none
 BOX_PLOT_KINDS = NUMBER_KINDS + ('timedelta', 'timedelta64', 'empty')
 
 
@@ -154,11 +153,12 @@ class VisualizationMixin:
             logger.warning(f"Feature '{feature}' not found in dataframe")
             return None
 
-        kind = pd.api.types.infer_dtype(self.df[feature].dropna().astype(object), skipna=True)
+        kind = value_kind(self.df[feature])
         if plot_type == 'box' and kind not in BOX_PLOT_KINDS:
             raise DataTypeError(feature, "numbers, or use plot_type='hist'", str(self.df[feature].dtype))
 
-        data = without_infinite(self.df, [feature])
+        # seaborn and pandas can't handle repeated index labels, or an index with the name of a column
+        data = without_infinite(self.df, [feature]).reset_index(drop=True)
         if data[feature].isna().all():
             logger.warning("No data available for plotting")
             return None
@@ -175,8 +175,7 @@ class VisualizationMixin:
             data.boxplot(column=feature, by=self.target_column, ax=ax)
             ax.set_title(f'Box Plot: {feature} by {self.target_column}')
         elif plot_type == 'violin':
-            # seaborn can't handle repeated index labels
-            sns.violinplot(data=data.reset_index(drop=True), x=self.target_column, y=feature, ax=ax)
+            sns.violinplot(data=data, x=self.target_column, y=feature, ax=ax)
             ax.set_title(f'Violin Plot: {feature} by {self.target_column}')
         elif plot_type == 'hist':
             known = data[[feature, self.target_column]].dropna()

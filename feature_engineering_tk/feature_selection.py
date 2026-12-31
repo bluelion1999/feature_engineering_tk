@@ -114,7 +114,7 @@ class FeatureSelector(FeatureEngineeringBase):
         if exclude_columns is None:
             exclude_columns = []
         excluded = [exclude_columns] if isinstance(exclude_columns, str) else list(exclude_columns)
-        if self.target_column and self.target_column not in excluded:
+        if self.target_column is not None and self.target_column not in excluded:
             excluded.append(self.target_column)
         return excluded
 
@@ -184,7 +184,7 @@ class FeatureSelector(FeatureEngineeringBase):
         if task == 'classification' or not is_numeric:
             strength = pd.Series({col: _eta_squared(self.df[col], target) for col in feature_cols})
         else:
-            strength = self.df[feature_cols].corrwith(target, method=method).abs()
+            strength = self.df[feature_cols].astype(float).corrwith(target.astype(float), method=method).abs()
 
         # Rounding keeps floating point noise from deciding between equal features
         return strength.astype(float).round(10).fillna(-1.0)
@@ -229,7 +229,7 @@ class FeatureSelector(FeatureEngineeringBase):
         too_similar = (self.df[feature_cols].corr(method=method).abs() > threshold).to_numpy()
 
         order = list(range(len(feature_cols)))
-        if self.target_column and self.target_column in self.df.columns:
+        if self.target_column is not None and self.target_column in self.df.columns:
             strength = self._target_strength(feature_cols, method, task).to_numpy()
             order.sort(key=lambda i: -strength[i])  # stable, so ties stay in column order
 
@@ -267,7 +267,7 @@ class FeatureSelector(FeatureEngineeringBase):
                 mutual_info_classif for categorical targets instead)
         """
         _check_k(k)
-        if not self.target_column:
+        if self.target_column is None:
             raise ValueError("target_column must be specified for this method")
 
         if self.target_column not in self.df.columns:
@@ -289,7 +289,7 @@ class FeatureSelector(FeatureEngineeringBase):
             self.selected_features = []
             return []
 
-        correlations = self.df[feature_cols].corrwith(self.df[self.target_column], method=method).abs()
+        correlations = self.df[feature_cols].astype(float).corrwith(self.df[self.target_column].astype(float), method=method).abs()
         correlations = correlations.sort_values(ascending=False)
 
         selected = _with_scores(correlations.to_dict())[:k]
@@ -346,7 +346,7 @@ class FeatureSelector(FeatureEngineeringBase):
         """
         _check_k(k)
         _check_task(task)
-        if not self.target_column:
+        if self.target_column is None:
             raise ValueError("target_column must be specified for this method")
 
         if self.target_column not in self.df.columns:
@@ -433,7 +433,7 @@ class FeatureSelector(FeatureEngineeringBase):
         """
         _check_k(k)
         _check_task(task)
-        if not self.target_column:
+        if self.target_column is None:
             raise ValueError("target_column must be specified for this method")
 
         if self.target_column not in self.df.columns:
@@ -547,7 +547,7 @@ class FeatureSelector(FeatureEngineeringBase):
 
         cols_to_keep = selected_features.copy()
 
-        if keep_target and self.target_column:
+        if keep_target and self.target_column is not None:
             if self.target_column not in cols_to_keep:
                 cols_to_keep.append(self.target_column)
 

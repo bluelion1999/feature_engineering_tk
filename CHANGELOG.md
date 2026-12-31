@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Cyclical dates:** `create_datetime_features(cyclical=True)` and the `datetime` step give a sine and a cosine, so that December is next to January.
 - **`feature_engineering_tk.transformers`:** the operations that learn from data as scikit-learn transformers, for use in any scikit-learn pipeline: `Impute`, `IndicateMissing`, `CapOutliers`, `Scale`, `Log`, `Sqrt`, `Power`, `Bin`, `OneHot`, `Ordinal`, `GroupRare`, `TargetEncode`, `FrequencyEncode`, `Aggregate` and `Drop`. What they learned can be read, such as `limits_` and `categories_`.
 - **Your own steps:** any scikit-learn transformer in a `FeaturePipeline`, as in `(PCA(2), ['a', 'b'])`.
+- **`FeatureEngineer.to_pipeline()`:** the operations you called with `inplace=True` as a `FeaturePipeline`, ready to fit and to use on new data.
 - **`describe()`:** a table of what each step of a pipeline learned.
 - **Filling by group:** `group_by` in the `impute` step, such as the median income of each city.
 - **`power` step and `create_power_transform()`:** the Yeo-Johnson transformation, which makes skewed columns more symmetric and accepts negative values.
@@ -56,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For contributors: the package is in `src/`, `pyproject.toml` holds all settings, and `ruff` replaces `flake8` and `black`. After pulling this change, run `pip install -e ".[dev]"` again.
 - Thresholds, defaults, shared calculations and checks of column types are each defined in one place. Results don't change.
 - `handle_outliers(action='cap')` logs the limits it used.
+- The tutorial notebook sets rows aside before it explores, and uses only a pipeline after that. The tests run both notebooks.
 
 ## [3.2.1] - 2026-12-31
 

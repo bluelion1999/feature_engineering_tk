@@ -1,5 +1,7 @@
 """Tests for FeaturePipeline: values are learned in fit and only applied in transform."""
 
+import warnings
+
 import joblib
 import numpy as np
 import pandas as pd
@@ -449,3 +451,11 @@ class TestReviewFindings:
     def test_complex_numbers_raise(self):
         with pytest.raises(DataTypeError):
             FeaturePipeline([('scale', ['x'])]).fit(pd.DataFrame({'x': [1j, 2 + 0j]}))
+
+
+def test_many_replaced_columns_stay_joined_in_memory():
+    """pandas warns about fragmented DataFrames, and is slow with them."""
+    df = pd.DataFrame(np.random.default_rng(0).normal(size=(20, 150))).add_prefix('x')
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', pd.errors.PerformanceWarning)
+        FeaturePipeline([('scale', 'numeric')]).fit_transform(df).assign(new=1)

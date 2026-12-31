@@ -30,23 +30,11 @@ Measured with `python -m benchmarks.roadmap_evidence`, on made-up data where the
 
 ## 3.3: complete the pipeline
 
-`FeaturePipeline` is the only safe way to treat new data like the training data, but some work still has to happen outside it. Operations also still have two versions, one for the pipeline and one for the other classes. They now share their calculations, but handle columns and options separately.
+`FeaturePipeline` is the only safe way to treat new data like the training data. This release lets all work after the split happen inside it.
 
-**Foundation**, finished:
+Everything planned is built and in the [changelog](../CHANGELOG.md): column selection and text cleaning in the pipeline, your own steps, filling by group, turning exploration into a pipeline, `describe()` and more. The release itself is next.
 
-| Foundation | What it does | Size |
-|---|---|---|
-| Steps as scikit-learn transformers | Every step is one, and shares its calculation with `FeatureEngineer` and `DataPreprocessor` | L |
-
-The core features are built and in the [changelog](../CHANGELOG.md): the `select` and `clean_text` steps, column groups, tuning of single options, cyclical dates and more data quality checks. So are most extras: filling by group, your own steps, `power`, `frequency_encode`, compact one-hot columns, `describe()` and the version check.
-
-| Extras | What it does | Size |
-|---|---|---|
-| Explore, then reuse | Get the steps used in `FeatureEngineer` as a pipeline | M |
-
-**Main risk:** moving the operations could change results. Each moves in its own pull request, compared with the output of 3.2.1.
-
-**Done when** the tutorial notebook goes from raw data to a model using only a pipeline after the split, a test shows that cross-validation with `select` finds nothing in pure noise, and no operation is written twice.
+The tutorial notebook goes from raw data to a model using only a pipeline after the split, and a test shows that cross-validation with `select` finds nothing in pure noise.
 
 ## 3.4: trustworthy comparisons
 

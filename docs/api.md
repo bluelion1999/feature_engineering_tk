@@ -94,6 +94,7 @@ Feature engineering class for transforming and creating features.
 Create it with `FeatureEngineer(df)`.
 
 - **`get_dataframe()`**: Return a copy of the current DataFrame.
+- **`to_pipeline()`**: Get the operations so far as a FeaturePipeline, to fit on training data and apply to new data.
 - **`encode_categorical_label(columns, inplace=False)`**: Encode categorical columns using label encoding.
 - **`encode_categorical_onehot(columns, drop_first=False, prefix=None, dummy_na=False, inplace=False)`**: Encode categorical columns using one-hot encoding.
 - **`encode_categorical_ordinal(column, categories, inplace=False)`**: Encode categorical column with ordinal relationship.

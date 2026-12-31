@@ -91,6 +91,8 @@ def apply_changes(changes: Changes, X: pd.DataFrame) -> pd.DataFrame:
         raise ValidationError(f"A step would create columns that already exist: {taken}")
     for column, values in changes.replaced.items():
         kept[column] = values
+    if len(changes.replaced) > 1:
+        kept = kept.copy()  # joins the columns in memory again, which later steps need to be fast
     if not changes.new:
         return kept
     return pd.concat([kept, pd.DataFrame(changes.new, index=X.index)], axis=1)

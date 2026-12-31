@@ -1,7 +1,11 @@
 """Checks that keep the documentation true: examples run, links resolve, the API reference is current."""
 
 import importlib.util
+import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -34,6 +38,19 @@ def test_examples_run(path, tmp_path, monkeypatch):
             exec(compile(block, f'{path.name} example {i}', 'exec'), namespace)
     finally:
         plt.close('all')
+
+
+@pytest.mark.parametrize('path', sorted((ROOT / 'examples').glob('*.ipynb')), ids=lambda p: p.stem)
+def test_notebooks_run(path, tmp_path):
+    """Run a notebook's code cells in their own process and folder, because they write files."""
+    cells = [''.join(cell['source']) for cell in json.loads(_read(path))['cells'] if cell['cell_type'] == 'code']
+    assert cells
+    script = tmp_path / 'notebook.py'
+    script.write_text('\n\n'.join(cells), encoding='utf-8')
+    env = {**os.environ, 'MPLBACKEND': 'Agg', 'PYTHONIOENCODING': 'utf-8', 'PYTHONPATH': str(ROOT / 'src')}
+    result = subprocess.run([sys.executable, '-W', 'ignore', str(script)], cwd=tmp_path, env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8')
+    assert result.returncode == 0, result.stderr[-3000:]
 
 
 def _anchors(path):

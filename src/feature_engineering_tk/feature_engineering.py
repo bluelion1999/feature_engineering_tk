@@ -1,7 +1,8 @@
+import copy
 import logging
 from itertools import combinations
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Type, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Type, Union
 
 import joblib
 import numpy as np
@@ -31,6 +32,9 @@ from .transformers import ColumnFunction, Log, Power, Scale, Sqrt
 from .utils import require_finite, require_list, require_single_values, validate_columns, validate_numeric_columns
 
 # Configure logging
+if TYPE_CHECKING:
+    from .pipeline import FeaturePipeline
+
 logger = logging.getLogger(__name__)
 
 
@@ -98,6 +102,40 @@ class FeatureEngineer(FeatureEngineeringBase):
         super().__init__(df)
         self.encoders = {}
         self.scalers = {}
+        self._steps: List[Tuple] = []  # what to_pipeline() returns
+
+    def _finish(self, df_result: pd.DataFrame, inplace: bool, step: Tuple = ()) -> Any:
+        """End a method that changes data, and remember the FeaturePipeline step that repeats it."""
+        if inplace and step and step[1]:
+            name, columns, *options = step
+            self._steps.append(copy.deepcopy((name, list(dict.fromkeys(columns)), *options)))
+        return super()._finish(df_result, inplace)
+
+    def to_pipeline(self) -> 'FeaturePipeline':
+        """
+        Get the operations so far as a FeaturePipeline, to fit on training data and apply to new data.
+
+        Only calls with inplace=True count. The pipeline isn't fitted yet. Changes made to
+        df directly are not part of it, and neither are those of other classes.
+
+        The results are the same, with one exception: without labels, a bin is
+        a number instead of an interval.
+
+        Returns:
+            New FeaturePipeline. Its steps are in the attribute steps, where you can edit them
+
+        Raises:
+            ValidationError: If no operation was called with inplace=True
+
+        Example:
+            >>> engineer = FeatureEngineer(df)
+            >>> engineer.create_log_transform(['income'], inplace=True)
+            >>> pipeline = engineer.to_pipeline().fit(X_train)
+        """
+        from .pipeline import FeaturePipeline  # pipeline.py imports this module
+        if not self._steps:
+            raise ValidationError("There are no steps yet. Only methods called with inplace=True become steps")
+        return FeaturePipeline(copy.deepcopy(self._steps))
 
     def encode_categorical_label(self, columns: List[str], inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
         """
@@ -163,7 +201,7 @@ class FeatureEngineer(FeatureEngineeringBase):
             self.encoders[f"{col}_label"] = encoder
             logger.info(f"Label encoded column '{col}' with {num_classes} unique values")
 
-        return self._finish(df_result, inplace)
+        return self._finish(df_result, inplace, ('ordinal', valid_cols))
 
     def encode_categorical_onehot(self, columns: List[str], drop_first: bool = False,
                                   prefix: Optional[Dict[str, str]] = None,
@@ -261,7 +299,9 @@ class FeatureEngineer(FeatureEngineeringBase):
             if encoder is not None:
                 self.encoders[name] = encoder
 
-        return self._finish(df_result, inplace)
+        given = {column: name for column, name in prefix.items() if column in valid_cols and name != column}
+        return self._finish(df_result, inplace, ('onehot', valid_cols, {
+            'drop_first': drop_first, 'dummy_na': dummy_na, 'prefix': given or None}))
 
     def encode_categorical_ordinal(self, column: str, categories: List[Any],
                                     inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
@@ -313,7 +353,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         self.encoders[f"{column}_ordinal"] = encoder
         logger.info(f"Ordinal encoded column '{column}' with {len(categories)} categories")
 
-        return self._finish(df_result, inplace)
+        return self._finish(df_result, inplace, ('ordinal', [column], {'categories': {column: categories}}))
 
     def _scaler_key(self, method: str, columns: List[str]) -> str:
         """Return the storage key for a scaler, reusing the key already held by the same columns."""
@@ -384,7 +424,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         self.scalers[self._scaler_key(method, valid_cols)] = scale.scaler_
         logger.info(f"Scaled {len(valid_cols)} columns using {method} method")
 
-        return self._finish(df_result, inplace)
+        return self._finish(df_result, inplace, ('scale', valid_cols, {'method': method}))
 
     def create_polynomial_features(self, columns: List[str], degree: int = POLYNOMIAL_DEGREE,
                                     interaction_only: bool = False,
@@ -457,7 +497,10 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         logger.info(f"Created {features_created} polynomial features")
 
-        return self._finish(df_result, inplace)
+        if not features_created:
+            valid_cols = []
+        return self._finish(df_result, inplace, ('polynomial', valid_cols, {
+            'degree': degree, 'interaction_only': interaction_only}))
 
     def create_binning(self, column: str, bins: Union[int, List[float]],
                        labels: Optional[List[str]] = None,
@@ -543,7 +586,7 @@ class FeatureEngineer(FeatureEngineeringBase):
             logger.error(f"Error binning column '{column}': {e}")
             raise
 
-        return self._finish(df_result, inplace)
+        return self._finish(df_result, inplace, ('bin', [column], {'bins': bins, 'strategy': strategy, 'labels': labels}))
 
     def create_log_transform(self, columns: List[str], inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
         """
@@ -616,7 +659,7 @@ class FeatureEngineer(FeatureEngineeringBase):
             name = f"{column}_{function.name}"
             df_result[name] = function([column]).fit_transform(df_result[[column]])[name]
             logger.info(f"Created column '{name}'")
-        return self._finish(df_result, inplace)
+        return self._finish(df_result, inplace, (function.name, columns))
 
     def create_datetime_features(self, column: str, features: Optional[List[str]] = None,
                                   inplace: bool = False, cyclical: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
@@ -666,7 +709,7 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         logger.info(f"Created {len(features)} datetime features from column '{column}'")
 
-        return self._finish(df_result, inplace)
+        return self._finish(df_result, inplace, ('datetime', [column], {'features': features, 'cyclical': cyclical}))
 
     def create_aggregations(self, group_by: Union[str, List[str]],
                             agg_column: str,
@@ -720,7 +763,7 @@ class FeatureEngineer(FeatureEngineeringBase):
 
         logger.info(f"Created {len(aggregated)} aggregation features")
 
-        return self._finish(df_result, inplace)
+        return self._finish(df_result, inplace, ('aggregate', [agg_column], {'group_by': group_by, 'agg_funcs': agg_funcs}))
 
     def create_ratio_features(self, numerator: str, denominator: str,
                                name: Optional[str] = None,
@@ -764,7 +807,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         df_result[name] = df_result[numerator] / divisor
         logger.info(f"Created ratio feature '{name}'")
 
-        return self._finish(df_result, inplace)
+        return self._finish(df_result, inplace, ('ratio', [numerator, denominator], {'name': name, 'epsilon': epsilon}))
 
     def create_flag_features(self, column: str, condition: Any,
                              flag_name: Optional[str] = None,
@@ -807,7 +850,7 @@ class FeatureEngineer(FeatureEngineeringBase):
             logger.error(f"Error creating flag feature: {e}")
             raise
 
-        return self._finish(df_result, inplace)
+        return self._finish(df_result, inplace, ('flag', [column], {'condition': condition, 'flag_name': flag_name}))
 
     def save_transformers(self, filepath: Union[str, Path]) -> None:
         """

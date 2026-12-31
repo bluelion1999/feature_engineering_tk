@@ -123,6 +123,24 @@ joblib.load('model.joblib').predict(X_test)
 
 Only load files you trust, and load them with the same package versions that saved them. You get a warning if they differ. A `flag` condition written as a `lambda` can't be saved; use a named function or a plain value.
 
+## From exploring to a pipeline
+
+Try operations with [`FeatureEngineer`](feature-engineering.md) first. `to_pipeline()` returns those you called with `inplace=True` as a pipeline that isn't fitted yet:
+
+```python
+from feature_engineering_tk import FeatureEngineer
+
+engineer = FeatureEngineer(X_train)
+engineer.create_log_transform(['income'], inplace=True)
+engineer.scale_features(['age', 'income_log'], method='robust', inplace=True)
+
+explored = engineer.to_pipeline()
+print(explored.steps)
+features_train = explored.fit_transform(X_train)
+```
+
+Without `labels`, the `bin` step returns numbers where `create_binning()` returns intervals. Changes made to `engineer.df` directly aren't included. To add steps, such as `impute` at the start, build a new pipeline: `FeaturePipeline([('impute', ['age']), *explored.steps])`.
+
 ## Your own steps
 
 A step can be any scikit-learn transformer instead of a name. Columns in its result replace those with the same name, and its other inputs are removed:

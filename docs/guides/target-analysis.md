@@ -79,9 +79,33 @@ A leakage suspect is a feature that nearly determines the target, so check wheth
 
 For regression, polynomial features are suggested only when a squared term is significant at the 1% level and explains at least 20% more variance than a straight line. Interactions are suggested only between features that are significantly correlated with the target.
 
-When target encoding or grouping rare categories is suggested, use the `target_encode` and `group_rare` steps of [`FeaturePipeline`](pipelines.md#columns-with-many-categories).
-
 For classification, binning is suggested for features whose class averages are similar but whose classes are spread differently across the range, such as one class lying in the middle of the other.
+
+### From suggestions to a pipeline
+
+`suggest_pipeline()` turns the suggestions into a [`FeaturePipeline`](pipelines.md). Its result has only numbers and no missing values, so any model can use it:
+
+```python
+pipeline = classifier.suggest_pipeline()
+print(pipeline.steps)  # a list that you can change before fitting
+
+X_train = pipeline.fit_transform(df.drop(columns=['churned', 'spend']), df['churned'])
+```
+
+Use only training rows for `TargetAnalyzer` here, because the suggestions depend on the target.
+
+- Every suggestion has a `step`: the pipeline step that does it, or `None` if there is none.
+- Skewed columns get the `power` step, which finds a suitable strength itself and also works for new values below the training range.
+- The pipeline also fills missing numbers with the median and drops columns with only one value.
+- Text with a different value in almost every row, such as a customer number, is dropped. If part of it has a meaning, such as a country code, extract that part first.
+
+**Do the suggestions help?** With `check=True`, each optional step is tried in cross-validation with a linear model. It stays only if the predictions clearly improve:
+
+```python
+pipeline = classifier.suggest_pipeline(check=True)
+```
+
+A step that can't help is kept in about 1% of cases. The log says what was left out. Tree-based models, such as random forests, need few of these steps, and may benefit from others. Compare the finished models too.
 
 ## Reports
 

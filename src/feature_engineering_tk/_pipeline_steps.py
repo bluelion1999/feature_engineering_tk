@@ -19,7 +19,6 @@ import pandas as pd
 from ._columns import is_category, is_date, is_numeric, require_floats
 from ._operations import (
     DATETIME_PARTS,
-    SCALERS,
     aggregation_name,
     iqr_limits,
     log_offset,
@@ -46,51 +45,28 @@ from .constants import (
 from .exceptions import (
     ConstantColumnError,
     DataTypeError,
-    InvalidMethodError,
     InvalidStrategyError,
     ValidationError,
 )
 from .feature_engineering import FeatureEngineer, flag_values
 from .feature_selection import FeatureSelector
 from .preprocessing import DataPreprocessor
-from .utils import get_numeric_columns, get_string_columns, require_finite, require_list, require_single_values
+from .transformers import (
+    COLUMN_GROUPS,
+    Changes,
+    Operation,
+    Scale,
+    apply_changes,
+    check_choice,
+    check_columns,
+    known_floats,
+    reject_infinite,
+    require_columns,
+    require_values,
+)
+from .utils import get_numeric_columns, get_string_columns, require_single_values
 
 logger = logging.getLogger(__name__)
-
-# Names that can replace a list of columns. The columns are looked up in training
-COLUMN_GROUPS = {
-    'numeric': get_numeric_columns,
-    'text': get_string_columns,
-    'datetime': lambda X: [column for column in X.columns if is_date(X[column])],
-    'all': lambda X: list(X.columns),
-}
-
-
-class Changes(NamedTuple):
-    """What a step does to a DataFrame."""
-
-    new: Dict[str, Any] = {}
-    replaced: Dict[str, Any] = {}
-    removed: List[str] = []
-
-
-def _known_floats(X: pd.DataFrame, column: str) -> pd.Series:
-    """Return a numeric column as floats, requiring values that can be learned from."""
-    _require_values(X, column)
-    values = require_floats(X[column])
-    _require_finite(values, column)
-    return values
-
-
-def _require_finite(values: pd.Series, column: str) -> None:
-    require_finite(values, column, advice="Replace them, or limit them with an earlier 'cap_outliers' step "
-                                          "that uses method='iqr'.")
-
-
-def _require_values(X: pd.DataFrame, column: str) -> None:
-    if X[column].isna().all():
-        raise ValidationError(f"Column '{column}' has no values to learn from")
-
 
 def _positions(values: pd.Series, categories: List[Any]) -> np.ndarray:
     """
@@ -119,11 +95,6 @@ def _categories(values: pd.Series) -> List[Any]:
     return list(pd.Categorical(values).categories)
 
 
-def _check_choice(value: Any, choices: List[str], error=InvalidMethodError) -> None:
-    if value not in choices:
-        raise error(value, choices)
-
-
 def _check_positive(name: str, value: Any) -> None:
     if not isinstance(value, Number) or not value > 0:
         raise ValidationError(f"{name} must be a positive number, got {value!r}")
@@ -146,15 +117,14 @@ def _check_keys(option: str, mapping: Optional[Dict[str, Any]], columns: List[st
 
 
 class Step:
-    """Base class. Subclasses take their options as keyword arguments."""
+    """
+    Base class of the steps that aren't transformers yet. New ones extend Operation in transformers.py.
+
+    Subclasses take their options as keyword arguments.
+    """
 
     def __init__(self, columns: List[str]):
-        require_list('columns', columns)
-        if not columns:
-            raise ValidationError("A step needs at least one column")
-        repeated = [column for column, count in Counter(columns).items() if count > 1]
-        if repeated:
-            raise ValidationError(f"Columns listed more than once in a step: {repeated}")
+        check_columns(columns)
         self.columns = columns
 
     @property
@@ -178,13 +148,25 @@ class Step:
         self.fit(X)
         return self.apply(X)
 
+    def _check_options(self) -> None:
+        """Do nothing: these steps check their options when they are created."""
+
+    def _learn(self, X: pd.DataFrame, y: Any) -> pd.DataFrame:
+        """Learn from training data and return it changed."""
+        require_columns(X, self.required)
+        return apply_changes(self.fit_apply(X, y), X)
+
+    def _run(self, X: pd.DataFrame) -> pd.DataFrame:
+        """Return new data changed."""
+        return apply_changes(self.apply(X), X)
+
 
 class Impute(Step):
     STRATEGIES = ['mean', 'median', 'mode', 'fill_value']
 
     def __init__(self, columns: List[str], strategy: str = 'median', fill_value: Any = None):
         super().__init__(columns)
-        _check_choice(strategy, self.STRATEGIES, InvalidStrategyError)
+        check_choice(strategy, self.STRATEGIES, InvalidStrategyError)
         if strategy == 'fill_value' and pd.isna(fill_value):
             raise ValidationError("strategy='fill_value' needs a fill_value")
         self.strategy, self.fill_value = strategy, fill_value
@@ -198,10 +180,10 @@ class Impute(Step):
                 if numeric and not isinstance(value, Number):
                     raise ValidationError(f"fill_value {value!r} is not a number, but column '{column}' is numeric")
             elif self.strategy == 'mode':
-                _require_values(X, column)
+                require_values(X, column)
                 value = X[column].mode().iloc[0]
             else:
-                value = getattr(_known_floats(X, column), self.strategy)()
+                value = getattr(known_floats(X, column), self.strategy)()
                 numeric = True
             self.values[column] = value
             self.dtypes[column] = float if numeric else self._filled_dtype(X[column], value)
@@ -252,7 +234,7 @@ class CapOutliers(Step):
     def __init__(self, columns: List[str], method: str = 'iqr', multiplier: float = IQR_MULTIPLIER,
                  threshold: float = ZSCORE_THRESHOLD):
         super().__init__(columns)
-        _check_choice(method, OUTLIER_METHODS)
+        check_choice(method, OUTLIER_METHODS)
         _check_positive('multiplier', multiplier)
         _check_positive('threshold', threshold)
         self.method, self.multiplier, self.threshold = method, multiplier, threshold
@@ -261,13 +243,13 @@ class CapOutliers(Step):
         self.limits = {}
         for column in self.columns:
             if self.method == 'iqr':
-                _require_values(X, column)
+                require_values(X, column)
                 values = require_floats(X[column])  # quartiles can cope with a few infinite values
                 low, high, spread = iqr_limits(values, self.multiplier)
                 if not np.isfinite(spread):
-                    _require_finite(values, column)
+                    reject_infinite(values, column)
             else:
-                low, high, spread = zscore_limits(_known_floats(X, column), self.threshold)
+                low, high, spread = zscore_limits(known_floats(X, column), self.threshold)
             if spread > 0:
                 self.limits[column] = (low, high)
             else:
@@ -288,7 +270,7 @@ class OneHot(Step):
     def fit(self, X):
         self.categories = {}
         for column in self.columns:
-            _require_values(X, column)
+            require_values(X, column)
             self.categories[column] = _categories(X[column])
 
     def apply(self, X):
@@ -322,7 +304,7 @@ class Ordinal(Step):
             if column in self.given:
                 self.categories[column] = list(self.given[column])
             else:
-                _require_values(X, column)
+                require_values(X, column)
                 self.categories[column] = _categories(X[column])
 
     def apply(self, X):
@@ -347,7 +329,7 @@ class GroupRare(Step):
     def fit(self, X):
         self.kept = {}
         for column in self.columns:
-            _require_values(X, column)
+            require_values(X, column)
             counts = X[column].astype(object).value_counts()
             self.kept[column] = list(counts.index[counts / counts.sum() >= self.min_share])
             if not self.kept[column]:
@@ -368,7 +350,7 @@ class CleanText(Step):
         self.operations = ['strip', 'lower'] if operations is None else operations
         _check_list('operations', self.operations)
         for operation in self.operations:
-            _check_choice(operation, TEXT_OPERATIONS)
+            check_choice(operation, TEXT_OPERATIONS)
 
     def fit(self, X):
         for column in self.columns:
@@ -394,8 +376,8 @@ class Select(Step):
     def __init__(self, columns: List[str], method: str = 'importance', k: int = FEATURES_TO_KEEP,
                  threshold: Optional[float] = None, task: str = 'auto', random_state: Optional[int] = RANDOM_STATE):
         super().__init__(columns)
-        _check_choice(method, SELECTION_METHODS)
-        _check_choice(task, TASK_OPTIONS)
+        check_choice(method, SELECTION_METHODS)
+        check_choice(task, TASK_OPTIONS)
         if not isinstance(k, (int, np.integer)) or isinstance(k, bool) or k < 1:
             raise ValidationError(f"k must be a whole number from 1 up, got {k!r}")
         if threshold is None:
@@ -408,7 +390,7 @@ class Select(Step):
     def fit_apply(self, X, y):
         numeric = get_numeric_columns(X, self.columns)
         for column in numeric:
-            _require_finite(X[column], column)
+            reject_infinite(X[column], column)
         judged = self.columns if self.method == 'importance' else numeric
         kept = self._select(X[judged].reset_index(drop=True), X, y) if judged else []
         self.removed = [column for column in judged if column not in kept]
@@ -479,7 +461,7 @@ class TargetEncode(Step):
             raise ValidationError(f"smoothing must be a number from 0 up, got {smoothing!r}")
         if not isinstance(folds, (int, np.integer)) or isinstance(folds, bool) or folds < 2:
             raise ValidationError(f"folds must be a whole number from 2 up, got {folds!r}")
-        _check_choice(task, TASK_OPTIONS)
+        check_choice(task, TASK_OPTIONS)
         self.smoothing, self.folds, self.task, self.random_state = smoothing, folds, task, random_state
 
     def fit_apply(self, X, y):
@@ -573,31 +555,11 @@ class TargetEncode(Step):
         return np.eye(distinct)[positions]
 
 
-class Scale(Step):
-    def __init__(self, columns: List[str], method: str = 'standard'):
-        super().__init__(columns)
-        _check_choice(method, list(SCALERS))
-        self.method = method
-
-    def fit(self, X):
-        values = np.column_stack([_known_floats(X, column) for column in self.columns])
-        self.scaler = SCALERS[self.method]().fit(values)
-
-    def apply(self, X):
-        columns = {column: require_floats(X[column]) for column in self.columns}
-        for column, numbers in columns.items():
-            _require_finite(numbers, column)
-        values = np.column_stack(list(columns.values()))
-        if len(X):  # scalers reject zero rows
-            values = self.scaler.transform(values)
-        return Changes(replaced={column: values[:, i] for i, column in enumerate(self.columns)})
-
-
 class Log(Step):
     def fit(self, X):
         self.offsets = {}
         for column in self.columns:
-            self.offsets[column] = log_offset(_known_floats(X, column).min())
+            self.offsets[column] = log_offset(known_floats(X, column).min())
 
     def apply(self, X):
         new = {}
@@ -610,7 +572,7 @@ class Log(Step):
 class Sqrt(Step):
     def fit(self, X):
         for column in self.columns:
-            if _known_floats(X, column).min() < 0:
+            if known_floats(X, column).min() < 0:
                 raise ValidationError(f"Column '{column}' has negative values, which have no square root")
 
     def apply(self, X):
@@ -633,7 +595,7 @@ class Bin(Step):
     def __init__(self, columns: List[str], bins: Union[int, List[float]] = 5, strategy: str = 'quantile',
                  labels: Optional[List[str]] = None):
         super().__init__(columns)
-        _check_choice(strategy, BINNING_STRATEGIES, InvalidStrategyError)
+        check_choice(strategy, BINNING_STRATEGIES, InvalidStrategyError)
         self.counted = isinstance(bins, (int, np.integer)) and not isinstance(bins, bool)
         if self.counted:
             _check_positive('bins', bins)
@@ -648,7 +610,7 @@ class Bin(Step):
     def fit(self, X):
         self.edges = {}
         for column in self.columns:
-            values = _known_floats(X, column)
+            values = known_floats(X, column)
             if not self.counted:
                 edges = np.asarray(self.bins, dtype=float)
             elif self.strategy == 'quantile':
@@ -733,7 +695,7 @@ class Aggregate(Step):
         if not isinstance(self.agg_funcs, list) or not self.agg_funcs:
             raise ValidationError("agg_funcs must be a list with at least one function name")
         for func in self.agg_funcs:
-            _check_choice(func, AGGREGATIONS)
+            check_choice(func, AGGREGATIONS)
 
     @property
     def required(self):
@@ -754,7 +716,7 @@ class Aggregate(Step):
         positions = _positions(keys, self.groups)
         self.statistics = {}
         for column in self.columns:
-            grouped = _known_floats(X, column)[positions >= 0].groupby(positions[positions >= 0])
+            grouped = known_floats(X, column)[positions >= 0].groupby(positions[positions >= 0])
             for func in self.agg_funcs:
                 name = aggregation_name(column, self.group_by, func)
                 self.statistics[name] = grouped.agg(func).reindex(range(len(self.groups))).to_numpy(dtype=float)
@@ -774,7 +736,7 @@ class Datetime(Step):
         if features is not None:
             _check_list('features', features)
         for feature in features or []:
-            _check_choice(feature, list(DATETIME_PARTS))
+            check_choice(feature, list(DATETIME_PARTS))
         self.features, self.format, self.cyclical = features, format, cyclical
 
     def apply(self, X):
@@ -913,7 +875,7 @@ def uses_group(spec: Any) -> bool:
     return isinstance(read_spec(spec)[1], str)
 
 
-def build_step(spec: Any, X: Optional[pd.DataFrame] = None) -> Optional[Step]:
+def build_step(spec: Any, X: Optional[pd.DataFrame] = None) -> Union[Step, Operation, None]:
     """Create a step. For a column group, look its columns up in X, and return None if there are none."""
     name, columns, options = read_spec(spec)
     if isinstance(columns, str):
@@ -922,4 +884,6 @@ def build_step(spec: Any, X: Optional[pd.DataFrame] = None) -> Optional[Step]:
             logger.warning(f"Skipping step '{name}', because there are no '{group}' columns")
             return None
     # Copied, so that changing the caller's lists later can't change a fitted step
-    return STEPS[name](copy.deepcopy(columns), **copy.deepcopy(options))
+    step = STEPS[name](copy.deepcopy(columns), **copy.deepcopy(options))
+    step._check_options()
+    return step

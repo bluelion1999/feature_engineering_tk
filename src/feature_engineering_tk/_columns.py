@@ -235,6 +235,12 @@ def require_floats(values: pd.Series) -> pd.Series:
     return to_floats(values)
 
 
+def common_float_dtype(df: pd.DataFrame) -> np.dtype:
+    """Return the NumPy type for calculations with these columns: float32 if all of them are, otherwise float64."""
+    small = all(dtype in (np.dtype('float32'), np.dtype('float16')) for dtype in df.dtypes)
+    return np.dtype('float32' if small else 'float64')
+
+
 def with_fractions(values: pd.Series) -> pd.Series:
     """Return whole numbers in a type that can hold fractions, and other columns unchanged. Nullable stays nullable."""
     if not is_integer(values):

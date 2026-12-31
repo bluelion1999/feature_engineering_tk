@@ -4,12 +4,12 @@ import inspect
 from pathlib import Path
 
 import feature_engineering_tk as toolkit
-from feature_engineering_tk import statistical_utils
+from feature_engineering_tk import statistical_utils, transformers
 
 API_PATH = Path(__file__).parent / 'api.md'
 
 CLASSES = [toolkit.DataAnalyzer, toolkit.TargetAnalyzer, toolkit.DataPreprocessor,
-           toolkit.FeatureEngineer, toolkit.FeatureSelector, toolkit.FeaturePipeline]
+           toolkit.FeatureEngineer, toolkit.FeatureSelector, toolkit.FeaturePipeline, transformers.Scale]
 FUNCTIONS = [toolkit.quick_analysis, toolkit.select_features_auto]
 
 HEADER = """# API reference

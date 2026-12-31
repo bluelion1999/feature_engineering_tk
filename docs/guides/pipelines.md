@@ -123,6 +123,21 @@ joblib.load('model.joblib').predict(X_test)
 
 Only load files you trust, and load them with the same package versions that saved them. A `flag` condition written as a `lambda` can't be saved; use a named function or a plain value.
 
+## One operation on its own
+
+Scaling is also a scikit-learn transformer. Use it directly if you don't need a whole `FeaturePipeline`:
+
+```python
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from feature_engineering_tk.transformers import Scale
+
+small_model = make_pipeline(Scale(['income'], method='robust'), LogisticRegression())
+small_model.fit(X_train[['income']].fillna(0), y_train)
+```
+
+It gives the same result as the `scale` step and `FeatureEngineer.scale_features()`. More operations will follow.
+
 ## Steps
 
 | Step | Does | Options (default) |

@@ -5,7 +5,7 @@ Provides intelligent automation for ML workflows including preprocessing, featur
 statistical analysis, and model recommendations.
 """
 
-from . import statistical_utils
+from . import statistical_utils, transformers
 from .base import FeatureEngineeringBase
 from .data_analysis import DataAnalyzer, quick_analysis
 from .exceptions import (
@@ -55,4 +55,6 @@ __all__ = [
     'ConstantColumnError',
     # Statistical Utilities
     'statistical_utils',
+    # Operations as scikit-learn transformers
+    'transformers',
 ]

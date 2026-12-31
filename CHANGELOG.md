@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Column groups:** `'numeric'`, `'text'`, `'datetime'` or `'all'` instead of a list of columns.
 - **`clean_text` step:** the operations of `clean_string_columns()`, for new data too.
 - **Cyclical dates:** `create_datetime_features(cyclical=True)` and the `datetime` step give a sine and a cosine, so that December is next to January.
+- **`transformers.Scale`:** scaling as a scikit-learn transformer, for use in any scikit-learn pipeline. `FeatureEngineer` and `FeaturePipeline` use the same class.
 - **More data quality checks:** `validate_data_quality()` also reports placeholders such as -999 or `N/A`, numbers stored as text, and categories that differ only in case or spaces.
 - A [roadmap](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/roadmap.md) for 3.3 to 4.0.
 
@@ -23,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `handle_outliers(method='iqr', action='cap')` crashed on `float32` columns with pandas 3. Capped `float32` columns now stay `float32` with every version of pandas.
 - `handle_missing_values(strategy='interpolate')` crashed on nullable columns with pandas 1.5.
+- `scale_features()` crashed on sparse columns.
 - With pandas 1.5, `calculate_vif()`, reports and `convert_dtypes()` to `float` crashed on sparse columns.
 
 ### Changed
@@ -31,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Problems in the data now give an error that names the column and says what to do: infinite values when scaling, binning or selecting features, lists in cells when encoding or filling, and text or dates passed to `cohens_d()`, `eta_squared()` or `calculate_mean_ci()`. These used to be errors from pandas, NumPy or scikit-learn. For text passed to these three functions, the error is no longer a `ValueError`.
 - `create_binning()` raises `ValidationError` for a column without values, instead of adding an empty column.
 - Sparse columns give a warning, because many methods don't support them.
+- `scale_features()` raises `ValidationError` for a column without values, instead of returning it unchanged.
+- The `scale` step keeps `float32` if all its columns are `float32`, like `scale_features()`. Both turn `float16` into `float32`.
 - `DataTypeError` is also a `TypeError`.
 - **Python 3.9 or later is required.** On Python 3.8, pip keeps installing 3.2.1.
 - Python 3.13 is supported, and CI also tests the oldest supported libraries.

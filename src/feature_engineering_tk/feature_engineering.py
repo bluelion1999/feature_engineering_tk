@@ -28,6 +28,7 @@ from .exceptions import (
     TransformerNotFittedError,
     ValidationError,
 )
+from .transformers import Scale
 from .utils import require_finite, require_list, require_single_values, validate_columns, validate_numeric_columns
 
 # Configure logging
@@ -348,9 +349,9 @@ class FeatureEngineer(FeatureEngineeringBase):
         Raises:
             ValueError: If invalid method specified
             EmptyDataFrameError: If the DataFrame has no rows (a fitted scaler
-                is meaningless/undefined with zero samples; without this check
-                sklearn raises a low-level, confusing "Found array with 0
-                sample(s)" ValueError instead)
+                is meaningless/undefined with zero samples)
+            ValidationError: If a column has no values
+            InfiniteValuesError: If a column has infinite values
 
         Examples:
             >>> engineer = FeatureEngineer(df)
@@ -373,20 +374,15 @@ class FeatureEngineer(FeatureEngineeringBase):
         if method not in SCALERS:
             raise InvalidMethodError(method, list(SCALERS))
 
-        df_result = self.df if inplace else self.df.copy()
-
-        scaler = SCALERS[method]()
-
         # Use shared validation utilities
-        valid_cols = validate_numeric_columns(df_result, columns)
+        valid_cols = list(dict.fromkeys(validate_numeric_columns(self.df, columns)))
 
         if not valid_cols:
-            return df_result if not inplace else self
+            return self if inplace else self.df.copy()
 
-        for col in valid_cols:
-            require_finite(df_result[col], col)
-        df_result[valid_cols] = scaler.fit_transform(df_result[valid_cols])
-        self.scalers[self._scaler_key(method, valid_cols)] = scaler
+        scale = Scale(valid_cols, method=method)
+        df_result = scale.fit_transform(self.df)
+        self.scalers[self._scaler_key(method, valid_cols)] = scale.scaler_
         logger.info(f"Scaled {len(valid_cols)} columns using {method} method")
 
         return self._finish(df_result, inplace)

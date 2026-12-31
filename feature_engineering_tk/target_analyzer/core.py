@@ -123,7 +123,11 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
         }
 
         if self.task == 'classification':
-            info['classes'] = sorted(target.dropna().unique().tolist())
+            classes = target.dropna().unique().tolist()
+            try:
+                info['classes'] = sorted(classes)
+            except TypeError:  # text and numbers can't be compared
+                info['classes'] = sorted(classes, key=lambda value: (type(value).__name__, str(value)))
             info['class_count'] = len(info['classes'])
 
         return info
@@ -145,6 +149,7 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
 
         target = self.df[self.target_column].dropna()
         value_counts = target.value_counts()
+        value_counts = value_counts[value_counts > 0]  # categories that don't occur
 
         distribution = pd.DataFrame({
             'class': value_counts.index,

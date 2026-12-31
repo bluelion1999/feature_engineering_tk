@@ -14,11 +14,33 @@ from .utils import (
     validate_numeric_columns,
     get_numeric_columns,
     get_string_columns,
-    countable
+    countable,
+    is_infinite,
+    value_kind,
+    without_infinite,
+    NUMBER_KINDS
 )
 
 # Configure logging
 logger = logging.getLogger(__name__)
+
+# What value_kind() returns for columns that matplotlib can't draw a histogram of
+NOT_DRAWABLE = ('boolean', 'timedelta', 'timedelta64', 'mixed', 'mixed-integer')
+
+
+def _is_measurable(values: pd.Series, for_zscore: bool) -> bool:
+    """Check whether a column has quartiles, or a mean and standard deviation for z-scores."""
+    if isinstance(values.dtype, pd.CategoricalDtype):
+        return False
+    if pd.api.types.is_datetime64_any_dtype(values):
+        return True
+    if pd.api.types.is_bool_dtype(values):
+        return for_zscore  # quartiles of True and False can't be subtracted
+    if pd.api.types.is_numeric_dtype(values) and not pd.api.types.is_complex_dtype(values):
+        return True
+    kinds = NUMBER_KINDS + ('timedelta', 'timedelta64', 'empty')
+    # Objects that are dates can be sorted, but have no standard deviation
+    return value_kind(values) in kinds + (('boolean',) if for_zscore else ('datetime', 'datetime64', 'date'))
 
 
 class DataAnalyzer(FeatureEngineeringBase):
@@ -106,6 +128,13 @@ class DataAnalyzer(FeatureEngineeringBase):
 
         return pd.DataFrame(summary)
 
+    def _measurable(self, columns: List[str], for_zscore: bool) -> List[str]:
+        """Return the columns whose values have a mean and quartiles, with a warning about the others."""
+        skipped = [col for col in columns if not _is_measurable(self.df[col], for_zscore)]
+        if skipped:
+            logger.warning(f"Columns {skipped} don't hold numbers, skipping outlier detection")
+        return [col for col in columns if col not in skipped]
+
     def detect_outliers_iqr(self, columns: Optional[List[str]] = None, multiplier: float = 1.5) -> Dict[str, pd.Series]:
         """
         Detect outliers using IQR method.
@@ -124,7 +153,7 @@ class DataAnalyzer(FeatureEngineeringBase):
         if columns is None:
             columns = get_numeric_columns(self.df)
         else:
-            columns = validate_columns(self.df, columns)
+            columns = self._measurable(validate_columns(self.df, columns), for_zscore=False)
 
         outliers = {}
         for col in columns:
@@ -153,6 +182,9 @@ class DataAnalyzer(FeatureEngineeringBase):
         """
         Detect outliers using Z-score method.
 
+        Infinite values are always outliers, and don't count towards the mean and
+        standard deviation.
+
         Args:
             columns: Columns to check. If None, uses all numeric columns.
             threshold: How many standard deviations from the mean a value must be
@@ -163,19 +195,22 @@ class DataAnalyzer(FeatureEngineeringBase):
         if columns is None:
             columns = get_numeric_columns(self.df)
         else:
-            columns = validate_columns(self.df, columns)
+            columns = self._measurable(validate_columns(self.df, columns), for_zscore=True)
 
         outliers = {}
         for col in columns:
 
+            infinite = is_infinite(self.df[col])
+            finite = self.df[col].mask(infinite) if infinite.any() else self.df[col]
+
             # Fixed: Add division by zero check
-            col_std = self.df[col].std()
-            if col_std == 0:
+            col_std = finite.std()
+            if col_std == 0 and not infinite.any():
                 logger.warning(f"Column '{col}' has zero standard deviation, skipping outlier detection")
                 continue
 
-            z_scores = np.abs((self.df[col] - self.df[col].mean()) / col_std)
-            outlier_mask = z_scores > threshold
+            z_scores = np.abs((finite - finite.mean()) / col_std)
+            outlier_mask = (z_scores > threshold) | infinite
 
             if outlier_mask.sum() > 0:
                 outliers[col] = outlier_mask
@@ -304,7 +339,9 @@ class DataAnalyzer(FeatureEngineeringBase):
         df_vif = self.df[columns].astype(float)
         df_vif = df_vif.fillna(df_vif.mean())
 
-        usable = [col for col in columns if np.isfinite(df_vif[col]).all() and df_vif[col].std() > 0]
+        # Rounding can leave a constant column with a tiny deviation, so its values are counted too
+        usable = [col for col in columns if np.isfinite(df_vif[col]).all() and df_vif[col].std() > 0
+                  and self.df[col].nunique() > 1]
         if len(usable) < len(columns):
             logger.warning("VIF is undefined for columns that are constant, empty or contain infinite values. "
                            f"Leaving out: {[col for col in columns if col not in usable]}")
@@ -313,6 +350,9 @@ class DataAnalyzer(FeatureEngineeringBase):
         if df_vif.shape[1] < 2:
             logger.warning("Insufficient non-constant features for VIF calculation")
             return pd.DataFrame()
+
+        # VIF doesn't depend on scale, but the calculation drops columns that are tiny next to the others
+        df_vif = (df_vif - df_vif.mean()) / df_vif.std()
 
         # variance_inflation_factor assumes the design matrix includes an
         # intercept/constant column - VIF is defined relative to a regression
@@ -566,7 +606,7 @@ class DataAnalyzer(FeatureEngineeringBase):
     def plot_distributions(self, columns: Optional[List[str]] = None, figsize: tuple = (15, 10),
                           show: bool = True) -> Optional[Figure]:
         """
-        Plot distributions for numeric columns.
+        Plot distributions for numeric columns. Infinite values are left out, with a warning.
 
         Args:
             columns: List of columns to plot. If None, plots all numeric columns.
@@ -580,6 +620,10 @@ class DataAnalyzer(FeatureEngineeringBase):
             columns = get_numeric_columns(self.df)
         else:
             columns = validate_columns(self.df, columns)
+            skipped = [col for col in columns if value_kind(self.df[col]) in NOT_DRAWABLE]
+            if skipped:
+                logger.warning(f"Can't draw a histogram of columns {skipped}, skipping")
+                columns = [col for col in columns if col not in skipped]
 
         if not columns:
             logger.warning("No numeric columns to plot")
@@ -593,7 +637,7 @@ class DataAnalyzer(FeatureEngineeringBase):
 
         for idx, col in enumerate(columns):
             if idx < len(axes):
-                self.df[col].hist(bins=30, ax=axes[idx], edgecolor='black')
+                without_infinite(self.df[[col]], [col])[col].hist(bins=30, ax=axes[idx], edgecolor='black')
                 axes[idx].set_title(f'Distribution of {col}')
                 axes[idx].set_xlabel(col)
                 axes[idx].set_ylabel('Frequency')
@@ -660,7 +704,10 @@ def quick_analysis(df: pd.DataFrame) -> None:
 
     # Count column types
     n_numeric = len(numeric_summary.columns) if not numeric_summary.empty else 0
-    n_categorical = len(cat_summary) if not cat_summary.empty else 0
+    text_columns = get_string_columns(df)
+    n_categorical = len(text_columns)
+    shown = [] if cat_summary.empty else cat_summary['column'].tolist()
+    not_shown = [str(col) for col in text_columns if col not in shown]
 
     # Extract shape
     rows, cols = shape
@@ -723,7 +770,10 @@ def quick_analysis(df: pd.DataFrame) -> None:
     print(">>> CATEGORICAL FEATURES" + (f" ({n_categorical} columns)" if n_categorical > 0 else ""))
     if not cat_summary.empty:
         print(cat_summary.to_string(index=False))
-    else:
+    if not_shown:
+        more = f" and {len(not_shown) - 5} more" if len(not_shown) > 5 else ''
+        print(f"  Not shown, with more than 50 distinct values: {', '.join(not_shown[:5])}{more}")
+    if not text_columns:
         print("  No categorical columns found.")
     print()
 

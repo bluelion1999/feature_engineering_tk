@@ -2,8 +2,11 @@ import pandas as pd
 import numpy as np
 import json
 import logging
+import re
+import unicodedata
 from typing import List, Optional, Union, Dict, Any, Callable
 from datetime import datetime
+from itertools import takewhile
 from numbers import Number
 
 from .base import FeatureEngineeringBase
@@ -14,7 +17,9 @@ from .utils import (
     get_string_columns,
     countable,
     has_decimals,
-    to_json_types
+    is_infinite,
+    to_json_types,
+    value_kind
 )
 from .exceptions import (
     ValidationError,
@@ -25,6 +30,8 @@ from .data_analysis import DataAnalyzer
 
 # Configure logging
 logger = logging.getLogger(__name__)
+
+PUNCTUATION = re.compile(r'[^\w\s]+')
 
 
 def _fill_numbers(df: pd.DataFrame, fill_values: pd.Series) -> None:
@@ -47,6 +54,9 @@ def _convert(values: pd.Series, dtype: Any) -> pd.Series:
 
     with np.errstate(over='ignore', invalid='ignore'):  # both are checked below
         converted = values.astype(dtype)
+    if pd.api.types.pandas_dtype(dtype) == np.dtype(str):
+        # Before pandas 3, missing values became the text 'nan' or 'None'
+        converted = converted.where(values.notna(), np.nan)
 
     before = _as_numbers(values)
     if pd.api.types.is_float_dtype(converted) and pd.api.types.is_numeric_dtype(before):
@@ -88,13 +98,27 @@ def _lengths(values: pd.Series) -> pd.Series:
 
 
 def _text_values(values: pd.Series) -> pd.Series:
-    """Return the values that are text, indexed by their position in the column."""
-    values = values.reset_index(drop=True)
-    if isinstance(values.dtype, pd.CategoricalDtype):
-        values = values.astype(object)
-    if not pd.api.types.is_object_dtype(values):
-        return values[values.notna()]
+    """
+    Return the values that are text, indexed by their position in the column.
+
+    They are Python strings, because pyarrow's regular expressions only know ASCII letters.
+    """
+    values = values.reset_index(drop=True).astype(object)
     return values[[isinstance(value, str) for value in values]]
+
+
+def _is_mark(character: str) -> bool:
+    """Check for a combining mark, such as an accent or an Indic vowel sign, but not an emoji's variation selector."""
+    return unicodedata.category(character).startswith('M') and not '\ufe00' <= character <= '\ufe0f'
+
+
+def _without_punctuation(text: str) -> str:
+    """Keep letters, digits, underscores and spaces, and the combining marks that belong to them."""
+    def marks(run):
+        # \w doesn't match combining marks
+        follows_letter = run.start() > 0 and not text[run.start() - 1].isspace()
+        return ''.join(takewhile(_is_mark, run.group())) if follows_letter else ''
+    return PUNCTUATION.sub('' if text.isascii() else marks, text)
 
 
 def _with_text(values: pd.Series, text: pd.Series) -> pd.Series:
@@ -481,8 +505,8 @@ class DataPreprocessor(FeatureEngineeringBase):
                     df_result.loc[df_result[col] > upper_bound, col] = upper_bound
                 else:  # zscore method
                     # Cap at mean ± threshold * std
-                    mean_val = df_result[col].mean()
-                    std_val = df_result[col].std()
+                    finite = df_result[col].mask(is_infinite(df_result[col]))
+                    mean_val, std_val = finite.mean(), finite.std()
                     lower_cap = mean_val - threshold * std_val
                     upper_cap = mean_val + threshold * std_val
                     df_result.loc[df_result[col] < lower_cap, col] = lower_cap
@@ -750,6 +774,8 @@ class DataPreprocessor(FeatureEngineeringBase):
 
             if not isinstance(mask, pd.Series):
                 raise TypeError("Condition must evaluate to a boolean Series")
+            if not pd.api.types.is_bool_dtype(mask) and value_kind(mask) not in ('boolean', 'empty'):
+                raise TypeError(f"Condition must evaluate to a boolean Series, got {mask.dtype}")
 
             df_result = df_result[mask]
         except Exception as e:
@@ -926,7 +952,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         if not valid_cols:
             return df_result if not inplace else self
 
-        target_col = new_column if new_column else column
+        target_col = column if new_column is None else new_column
         try:
             df_result[target_col] = df_result[column].apply(func)
         except Exception as e:
@@ -1106,7 +1132,7 @@ class DataPreprocessor(FeatureEngineeringBase):
                 elif op == 'title':
                     text = text.str.title()
                 elif op == 'remove_punctuation':
-                    text = text.str.replace(r'[^\w\s]', '', regex=True)
+                    text = text.map(_without_punctuation)
                 elif op == 'remove_digits':
                     text = text.str.replace(r'\d+', '', regex=True)
                 elif op == 'remove_extra_spaces':

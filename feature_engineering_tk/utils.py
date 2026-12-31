@@ -384,3 +384,37 @@ def countable(data: Union[pd.Series, pd.DataFrame]) -> Union[pd.Series, pd.DataF
     if all(new is old for new, old in zip(values, data)):
         return data
     return pd.Series(values, index=data.index, name=data.name, dtype=object)
+
+
+def is_infinite(values: pd.Series) -> np.ndarray:
+    """Return which values are positive or negative infinity, for a column of any type."""
+    dtype = values.dtype
+    if not (pd.api.types.is_float_dtype(dtype) or dtype == object or isinstance(dtype, pd.CategoricalDtype)):
+        return np.zeros(len(values), dtype=bool)  # pyarrow columns of text and dates can't be compared with numbers
+    return countable(values).isin([np.inf, -np.inf]).to_numpy(dtype=bool)
+
+
+def without_infinite(df: pd.DataFrame, columns: List[Any]) -> pd.DataFrame:
+    """
+    Return the rows of df without infinite values in the given columns, for plotting.
+
+    Logs a warning with the number of rows left out. Missing values are kept.
+    """
+    infinite = np.zeros(len(df), dtype=bool)
+    for column in columns:
+        found = is_infinite(df[column])
+        if found.any():
+            logger.warning(f"Leaving out {found.sum()} row(s) with infinite values in '{column}' from the plot")
+        infinite |= found
+    return df[~infinite] if infinite.any() else df
+
+
+# What value_kind() returns for numbers
+NUMBER_KINDS = ('integer', 'floating', 'mixed-integer-float', 'decimal')
+
+
+def value_kind(values: pd.Series) -> str:
+    """Return what a column's known values are, whatever its dtype, using the names of pandas' infer_dtype()."""
+    if isinstance(values.dtype, pd.SparseDtype):
+        values = values.sparse.to_dense()  # pandas 1.5 can't turn sparse columns into objects
+    return pd.api.types.infer_dtype(values.dropna().astype(object), skipna=True)

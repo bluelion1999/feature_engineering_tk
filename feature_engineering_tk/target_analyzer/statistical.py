@@ -14,7 +14,7 @@ from scipy.stats import chi2_contingency, f_oneway, pearsonr, spearmanr
 from sklearn.feature_selection import mutual_info_classif, mutual_info_regression
 from sklearn.metrics import r2_score
 
-from ..utils import encode_categories, get_feature_columns, get_numeric_columns
+from ..utils import countable, encode_categories, get_feature_columns, get_numeric_columns, is_infinite, validate_columns
 from ..exceptions import InvalidMethodError
 from .. import statistical_utils
 
@@ -153,6 +153,19 @@ class StatisticalMixin:
     Requires: self.df, self.target_column, self.task
     """
 
+    def _known_groups(self, column: str, by: str) -> List[pd.Series]:
+        """Return the known values of a numeric column, one Series per group."""
+        # Grouping by values also works if the index has the name of a column. scipy can't subtract booleans
+        values = self.df[column]
+        kept = any(check(values) for check in (pd.api.types.is_datetime64_any_dtype, pd.api.types.is_timedelta64_dtype,
+                                               pd.api.types.is_complex_dtype))
+        groups = [group.dropna() for _, group in values.groupby(self.df[by])]
+        return groups if kept else [group.astype(float) for group in groups]
+
+    def _existing_columns(self, columns: Any) -> List[str]:
+        """Return the given columns that exist, with a warning about the others."""
+        return validate_columns(self.df, columns if isinstance(columns, str) else list(columns))
+
     def analyze_feature_target_relationship(self,
                                            feature_columns: Optional[List[str]] = None,
                                            correct_multiple_tests: bool = False,
@@ -200,6 +213,8 @@ class StatisticalMixin:
         """
         if feature_columns is None:
             feature_columns = get_feature_columns(self.df, exclude_columns=[self.target_column], numeric_only=False)
+        else:
+            feature_columns = self._existing_columns(feature_columns)
 
         results = []
         for feature in feature_columns:
@@ -222,7 +237,7 @@ class StatisticalMixin:
 
                     if pd.api.types.is_numeric_dtype(self.df[feature]):
                         # Group comparison for numeric feature vs categorical target
-                        groups = [group.dropna() for _, group in self.df.groupby(self.target_column)[feature]]
+                        groups = self._known_groups(feature, by=self.target_column)
                         groups = [g for g in groups if len(g) > 0]
 
                         if len(groups) < 2:
@@ -237,17 +252,20 @@ class StatisticalMixin:
                         # Chi-square test for categorical feature vs categorical target
                         # crosstab() can't handle repeated index labels
                         rows = self.df[[feature, self.target_column]].reset_index(drop=True)
-                        contingency_table = pd.crosstab(rows[feature], rows[self.target_column])
+                        contingency_table = pd.crosstab(countable(rows[feature]), rows[self.target_column])
 
                         result_dict = {'feature': feature}
                         warnings_list = []
 
-                        if check_assumptions:
+                        # Undefined for a constant feature, as in the other tests
+                        defined = min(contingency_table.shape) > 1
+
+                        if check_assumptions and defined:
                             chi2_check = statistical_utils.check_chi2_expected_frequencies(contingency_table)
                             if not chi2_check['valid']:
                                 warnings_list.append(f"{chi2_check['percent_cells_below_threshold']:.1f}% cells below expected frequency threshold")
 
-                        chi2, pvalue, dof, expected = chi2_contingency(contingency_table)
+                        chi2, pvalue = chi2_contingency(contingency_table)[:2] if defined else (np.nan, np.nan)
                         result_dict.update({
                             'test_type': 'Chi-square test',
                             'statistic': chi2,
@@ -281,7 +299,9 @@ class StatisticalMixin:
 
                         if report_effect_sizes:
                             abs_corr = abs(corr)
-                            if abs_corr < 0.3:
+                            if np.isnan(corr):
+                                interpretation = 'undefined'
+                            elif abs_corr < 0.3:
                                 interpretation = 'small'
                             elif abs_corr < 0.5:
                                 interpretation = 'medium'
@@ -292,7 +312,7 @@ class StatisticalMixin:
 
                         results.append(result_dict)
                     else:
-                        groups = [group.dropna() for _, group in self.df.groupby(feature)[self.target_column]]
+                        groups = self._known_groups(self.target_column, by=feature)
                         groups = [g for g in groups if len(g) > 0]
 
                         if len(groups) < 2:
@@ -359,15 +379,16 @@ class StatisticalMixin:
 
         if feature_columns is None:
             feature_columns = get_feature_columns(self.df, exclude_columns=[self.target_column], numeric_only=True)
+        else:
+            feature_columns = self._existing_columns(feature_columns)
 
         results = {}
-        grouped = self.df.groupby(self.target_column)
 
         for feature in feature_columns:
             if feature == self.target_column:
                 continue
 
-            stats_df = grouped[feature].agg([
+            stats_df = self.df[feature].groupby(self.df[self.target_column]).agg([
                 ('count', 'count'),
                 ('mean', 'mean'),
                 ('median', lambda x: x.quantile(0.5)),
@@ -463,6 +484,8 @@ class StatisticalMixin:
 
         if feature_columns is None:
             feature_columns = get_feature_columns(self.df, exclude_columns=[self.target_column], numeric_only=True)
+        else:
+            feature_columns = self._existing_columns(feature_columns)
 
         results = []
         for feature in feature_columns:
@@ -554,8 +577,15 @@ class StatisticalMixin:
         """
         if feature_columns is None:
             feature_columns = get_feature_columns(self.df, exclude_columns=[self.target_column], numeric_only=False)
+        else:
+            feature_columns = self._existing_columns(feature_columns)
 
         numeric_features = get_numeric_columns(self.df, columns=feature_columns)
+        infinite = [col for col in numeric_features if is_infinite(self.df[col]).any()]
+        if infinite:
+            logger.warning(f"Leaving out features with infinite values: {infinite}")
+            numeric_features = [col for col in numeric_features if col not in infinite]
+            feature_columns = [col for col in feature_columns if col not in infinite]
 
         categorical = encode_categories(
             self.df[[col for col in feature_columns if col not in numeric_features]])
@@ -597,6 +627,7 @@ class StatisticalMixin:
 
         try:
             if self.task == 'classification':
+                y = pd.factorize(y)[0]  # scikit-learn rejects some types of label
                 mi_scores = mutual_info_classif(X, y, discrete_features=discrete, random_state=42)
 
                 # Fixed absolute bound (see docstring): does not depend on other

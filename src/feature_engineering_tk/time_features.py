@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 from pandas.api.indexers import BaseIndexer
 
-from ._columns import is_date, is_numeric, to_floats
+from ._columns import is_date, is_numeric, to_floats, to_nanoseconds
 from .constants import WINDOW_FUNCTIONS
 from .exceptions import ColumnNotFoundError, DataTypeError, InvalidMethodError, ValidationError
 from .utils import check_whole_number, get_numeric_columns, validate_and_copy_dataframe
@@ -56,7 +56,7 @@ def _times(values: pd.Series) -> np.ndarray:
         raise ValidationError(f"The time is missing in {int(values.isna().sum())} row(s) of column '{values.name}'. "
                               "Remove or fill them first")
     if is_date(values):
-        return pd.to_datetime(values.astype(object), utc=True).to_numpy().astype('datetime64[ns]').astype('int64')
+        return to_nanoseconds(values)
     if not is_numeric(values, booleans=False):
         raise DataTypeError(values.name, 'dates or numbers. Convert text with pd.to_datetime()', str(values.dtype))
     return to_floats(values).to_numpy()

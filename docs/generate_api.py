@@ -15,7 +15,8 @@ CLASSES = [toolkit.DataAnalyzer, toolkit.TargetAnalyzer, toolkit.DataPreprocesso
            toolkit.FeatureEngineer, toolkit.FeatureSelector, toolkit.FeaturePipeline, *TRANSFORMERS]
 RESULTS = [results.DatasetComparison, results.GroupComparison, results.MissingPatterns, results.Overlap,
            results.SelectionStability]
-FUNCTIONS = [toolkit.quick_analysis, toolkit.compare_datasets, toolkit.find_overlap, toolkit.select_features_auto]
+FUNCTIONS = [toolkit.quick_analysis, toolkit.compare_datasets, toolkit.find_overlap, toolkit.create_time_features,
+             toolkit.select_features_auto]
 
 HEADER = """# API reference
 

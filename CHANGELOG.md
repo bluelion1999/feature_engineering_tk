@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`create_time_features()`:** past values, averages of past values and time since an event, for each group. A row only uses rows that are strictly earlier.
+
 ## [3.4.0] - 2026-12-31
 
 ### Added

@@ -104,7 +104,7 @@ EOF
   checklist items unchecked without a stated reason.
 - Target `master` unless explicitly coordinating a multi-PR release branch.
 - Let CI run (`.github/workflows/ci.yml`): test matrix across Python
-  3.8–3.13, the oldest libraries, lint, build check, version check. A red CI run means
+  3.9–3.13, the oldest libraries, lint, build check, version check. A red CI run means
   the PR isn't ready for assessment yet — fix it before asking for review.
 
 ### 3.3 Assessing the PR
@@ -240,7 +240,7 @@ Release as a "prerelease" when the tag contains `a`, `b`, or `rc`.
 
 | Workflow | Trigger | Does |
 |---|---|---|
-| `ci.yml` | Every push/PR to `master` | Tests on Python 3.8 to 3.13 and with the oldest supported libraries, ruff, package build and import, version check |
+| `ci.yml` | Every push/PR to `master` | Tests on Python 3.9 to 3.13 and with the oldest supported libraries, ruff, package build and import, version check |
 | `release.yml` | Push of a `vX.Y.Z` tag | Checks the version against the tag, full test run, builds dist, publishes GitHub Release, optional gated PyPI publish |
 
 A PR cannot be merged with a red `ci.yml` run. If branch protection isn't

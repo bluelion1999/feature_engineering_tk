@@ -119,7 +119,7 @@ Possible, not certain. It only makes sense if these together are worth one round
 
 | Today | In 4.0 | Why |
 |---|---|---|
-| Python 3.8 and pandas 1.5 or later | Python 3.11 and pandas 2.2 or later | Older Python versions no longer get security fixes, and many workarounds could go |
+| Python 3.9 and pandas 1.5 or later | Python 3.11 and pandas 2.2 or later | Older Python versions no longer get security fixes, and many workarounds could go |
 | `select_features_auto()` can return text columns, and assumes classification | It returns columns a model can use, and detects the task | Fitting a model on the result fails today |
 | `encode_` and `scale_` methods store encoders that `load_transformers()` doesn't apply | A pipeline is the only thing you save and reuse | The stored objects look ready to use, but calling the methods again refits them |
 | `cramers_v()` uses Yates' correction for 2x2 tables | It uses the uncorrected statistic | The correction is meant for p-values, and makes the effect look smaller |

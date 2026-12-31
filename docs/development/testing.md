@@ -9,8 +9,8 @@ pytest tests/ --cov=feature_engineering_tk --cov-report=term-missing
 To check the oldest supported versions, which often behave differently from current ones:
 
 ```bash
-uv venv --python 3.8 .venv38
-uv pip install --python .venv38 --resolution lowest-direct -e ".[dev]"
+uv venv --python 3.9 .venv39
+uv pip install --python .venv39 --resolution lowest-direct -e ".[dev]"
 ```
 
 Then run `pytest` with that environment's Python.

@@ -40,7 +40,7 @@ python docs/generate_code_map.py               # after adding a module or a shar
 6. **Expect missing values, constant columns and zero variance.** Undefined statistics stay NaN. Reject data without a clear meaning, such as repeated column names, instead of working around it ([rule](docs/development/conventions.md#bad-data)).
 7. **Seed anything random**, and never touch NumPy's global random state.
 8. **New statistics need a simulation** in `tests/test_calibration.py` showing a nominal error rate or coverage.
-9. **Support Python 3.8** and the minimum versions in `pyproject.toml`.
+9. **Support Python 3.9** and the minimum versions in `pyproject.toml`.
 10. **Test first**, and see the test fail for the right reason.
 11. **Write everything once.** Look in the code map before adding a helper, and put thresholds in `constants.py`.
 

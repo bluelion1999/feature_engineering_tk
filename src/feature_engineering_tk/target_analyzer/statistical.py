@@ -7,10 +7,10 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 from scipy.stats import chi2_contingency, f_oneway, pearsonr, spearmanr
-from sklearn.feature_selection import mutual_info_classif, mutual_info_regression
+from sklearn.feature_selection import mutual_info_classif
 from sklearn.metrics import r2_score
 
-from .. import statistical_utils
+from .. import _mutual_information, statistical_utils
 from .._columns import countable, is_complex, is_date, is_duration, is_infinite, is_numeric, to_floats
 from ..constants import (
     ALPHA,
@@ -68,8 +68,9 @@ def _select_group_test(groups: List[pd.Series]) -> Tuple[str, bool, List[str]]:
             small = sum(size < MIN_GROUP_SIZE for size in sizes)
             warnings_list.append(f"Small sample size: {small} of {len(sizes)} groups below n={MIN_GROUP_SIZE}")
 
-    normality_results = [statistical_utils.check_normality(g)['is_normal'] for g in groups if len(g) >= 3]
-    all_normal = bool(normality_results) and all(normality_results)
+    # One group that isn't normal decides it, so with thousands of groups most tests aren't needed
+    checkable = [g for g in groups if len(g) >= 3]
+    all_normal = bool(checkable) and all(statistical_utils.check_normality(g)['is_normal'] for g in checkable)
 
     # Single-row groups have no variance. Compare the others anyway, so that one
     # tiny group cannot hide unequal variances.
@@ -170,8 +171,10 @@ def _known_groups(analyzer: 'TargetAnalyzer', column: str, by: str) -> List[pd.S
     # Grouping by values also works if the index has the name of a column. scipy can't subtract booleans
     values = analyzer.df[column]
     kept = is_date(values) or is_duration(values) or is_complex(values)
-    groups = [group.dropna() for _, group in values.groupby(analyzer.df[by])]
-    return groups if kept else [to_floats(group) for group in groups]
+    if not kept:
+        values = to_floats(values)
+    known = values.notna().to_numpy(dtype=bool)
+    return [group for _, group in values[known].groupby(analyzer.df.loc[known, by])]
 
 
 def _existing_columns(analyzer: 'TargetAnalyzer', columns: Any) -> List[str]:
@@ -581,11 +584,11 @@ def analyze_mutual_information(analyzer: 'TargetAnalyzer', feature_columns: Opti
                 'normalized_mi': normalized_mi
             })
         else:
-            mi_scores = mutual_info_regression(X, y, discrete_features=discrete, random_state=RANDOM_STATE)
+            mi_scores = _mutual_information.with_numeric_target(X, y, discrete)
 
             # Relative-rank aid only -- see docstring for why regression has no
             # defensible absolute [0, 1] normalization the way classification does.
-            max_mi = np.max(mi_scores)
+            max_mi = pd.Series(mi_scores).max()  # leaves out undefined scores
             relative_mi = mi_scores / max_mi if max_mi > 0 else np.zeros_like(mi_scores)
 
             results = pd.DataFrame({

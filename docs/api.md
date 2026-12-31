@@ -382,7 +382,7 @@ Options:
 - **`compare_datasets(reference, new, columns=None, alpha=0.05)`**: Find the columns that changed between two datasets, such as training data and new data.
 - **`find_overlap(train, test, by=None)`**: Find test rows that are also in the training data, which make a model look better than it is.
 - **`create_time_features(df, columns=None, *, time, group=None, lags=(), windows=(), functions=('mean',), since_last=False, events=None)`**: Create features from earlier rows: past values, averages of past values, and time since an event.
-- **`select_features_auto(df, target_column, task='classification', max_features=20, variance_threshold=0.0, correlation_threshold=0.9, include_categorical=True)`**: Automatically select features using a 3-step pipeline: variance thresholding, correlation filtering, and importance-based selection.
+- **`select_features_auto(df, target_column, task=None, max_features=20, variance_threshold=0.0, correlation_threshold=0.9, include_categorical=True)`**: Automatically select features using a 3-step pipeline: variance thresholding, correlation filtering, and importance-based selection.
 
 ## DatasetComparison
 
@@ -475,7 +475,7 @@ Attributes:
 - **`cohens_d(group1, group2, pooled=True)`**: Calculate Cohen's d effect size for difference between two groups.
 - **`eta_squared(groups, f_statistic=None, df_between=None, df_within=None)`**: Calculate eta-squared (η²) effect size for ANOVA.
 - **`epsilon_squared(h_statistic, n)`**: Calculate epsilon-squared (ε²) effect size for the Kruskal-Wallis H-test.
-- **`cramers_v(contingency_table, correction=True, bias_correction=False)`**: Calculate Cramér's V effect size for chi-square test.
+- **`cramers_v(contingency_table, correction=None, bias_correction=False)`**: Calculate Cramér's V effect size for chi-square test.
 - **`pearson_r_to_d(r)`**: Convert Pearson correlation r to Cohen's d for effect size comparison.
 - **`apply_multiple_testing_correction(pvalues, method='fdr_bh', alpha=0.05)`**: Apply multiple testing correction to p-values.
 - **`calculate_mean_ci(data, confidence=0.95)`**: Calculate confidence interval for the mean using t-distribution.

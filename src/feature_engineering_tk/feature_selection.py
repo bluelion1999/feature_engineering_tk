@@ -18,7 +18,7 @@ from sklearn.feature_selection import (
 from sklearn.inspection import permutation_importance
 
 from ._columns import is_numeric, to_floats
-from ._operations import assign_folds
+from ._operations import assign_folds, detect_task
 from .base import FeatureEngineeringBase
 from .constants import (
     CROSS_VALIDATION_FOLDS,
@@ -35,7 +35,14 @@ from .constants import (
 )
 from .exceptions import ColumnNotFoundError, DataTypeError, InsufficientDataError, InvalidMethodError
 from .results import SelectionStability
-from .utils import check_whole_number, encode_categories, get_feature_columns, get_numeric_columns, require_finite
+from .utils import (
+    check_whole_number,
+    encode_categories,
+    get_feature_columns,
+    get_numeric_columns,
+    require_finite,
+    warn_about_4_0,
+)
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -718,7 +725,7 @@ class FeatureSelector(FeatureEngineeringBase):
 
 def select_features_auto(df: pd.DataFrame,
                           target_column: str,
-                          task: str = 'classification',
+                          task: Optional[str] = None,
                           max_features: int = 20,
                           variance_threshold: float = 0.0,
                           correlation_threshold: float = 0.9,
@@ -734,7 +741,8 @@ def select_features_auto(df: pd.DataFrame,
         df: Input pandas DataFrame
         target_column: Name of the target column (must exist in df)
         task: 'classification' or 'regression'. Decides how features are related
-            to the target in step 2 and which model is used in step 3
+            to the target in step 2 and which model is used in step 3. The default
+            is 'classification'. Version 4.0 will decide from the target
         max_features: Maximum number of features to keep after the final
             importance-based selection step, numeric and categorical combined
         variance_threshold: Numeric features with variance at or below this are
@@ -770,8 +778,13 @@ def select_features_auto(df: pd.DataFrame,
         ['feature1', 'feature3', 'feature7']
     """
     check_whole_number('max_features', max_features, 0)
-    _check_task(task)
     selector = FeatureSelector(df, target_column)
+    if task is None:
+        task = 'classification'
+        if detect_task(df[target_column].dropna()) != task:
+            warn_about_4_0("select_features_auto() will use regression for this target, unless you pass "
+                           "task='classification'. Pass the task to get the same result in both versions")
+    _check_task(task)
 
     logger.info("Step 1: Removing low variance features...")
     variance_features = selector.select_by_variance(threshold=variance_threshold)
@@ -801,5 +814,9 @@ def select_features_auto(df: pd.DataFrame,
     for i, feat in enumerate(final_features, 1):
         logger.info(f"  {i}. {feat}")
 
+    unusable = [column for column in final_features if not is_numeric(selector.df[column])]
+    if unusable:
+        warn_about_4_0(f"select_features_auto() will return columns that a model can use instead of {unusable}. "
+                       "Encode them before the selection, or pass include_categorical=False")
     result_df = selector_final.apply_selection(final_features, keep_target=True)
     return result_df, selector_final

@@ -44,6 +44,8 @@ features = create_time_features(df, time='date', group='store', lags=[1, 7], win
 
 Possible, not certain. It only makes sense if these together are worth one round of changes for users.
 
+Version 3.5 warns about these. The [upgrade guide](upgrading.md#preparing-for-40) says how to prepare.
+
 | Today | In 4.0 | Why |
 |---|---|---|
 | Python 3.9 and pandas 1.5 or later | Python 3.11 and pandas 2.2 or later | Older Python versions no longer get security fixes, and many workarounds could go |

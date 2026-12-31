@@ -65,7 +65,7 @@ Look here before writing a helper.
 
 | Function | Defined in | Used by |
 |---|---|---|
-| `is_numeric()` | `_columns` | `_pipeline_steps`, `comparison`, `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/analyzer`, `target_analyzer/reporting`, `target_analyzer/statistical`, `target_analyzer/visualization`, `time_features`, `transformers`, `utils` |
+| `is_numeric()` | `_columns` | `_operations`, `_pipeline_steps`, `comparison`, `data_analysis`, `feature_engineering`, `feature_selection`, `preprocessing`, `target_analyzer/analyzer`, `target_analyzer/reporting`, `target_analyzer/statistical`, `target_analyzer/visualization`, `time_features`, `transformers`, `utils` |
 | `is_integer()` | `_columns` | `data_analysis`, `feature_engineering`, `preprocessing`, `transformers` |
 | `is_float()` | `_columns` | `preprocessing`, `transformers` |
 | `is_complex()` | `_columns` | `data_analysis`, `target_analyzer/statistical` |
@@ -99,11 +99,13 @@ Look here before writing a helper.
 | `get_feature_columns()` | `utils` | `feature_selection`, `target_analyzer/quality`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
 | `encode_categories()` | `utils` | `feature_selection`, `target_analyzer/statistical` |
 | `to_json_types()` | `utils` | `preprocessing`, `results`, `target_analyzer/reporting` |
+| `warn_about_4_0()` | `utils` | `data_analysis`, `feature_engineering`, `feature_selection`, `statistical_utils` |
 | `iqr_limits()` | `_operations` | `data_analysis`, `preprocessing`, `transformers` |
 | `zscore_limits()` | `_operations` | `preprocessing`, `transformers` |
 | `missing_indicator()` | `_operations` | `preprocessing`, `transformers` |
 | `aggregation_name()` | `_operations` | `feature_engineering`, `transformers` |
 | `assign_folds()` | `_operations` | `feature_selection`, `target_analyzer/suggested_pipeline`, `transformers` |
+| `detect_task()` | `_operations` | `_pipeline_steps`, `feature_selection` |
 | `_shapiro()` | `statistical_utils` | `target_analyzer/distribution`, `target_analyzer/statistical` |
 | `apply_multiple_testing_correction()` | `statistical_utils` | `comparison`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
 | `detectable_effect()` | `statistical_utils` | `results`, `target_analyzer/statistical` |

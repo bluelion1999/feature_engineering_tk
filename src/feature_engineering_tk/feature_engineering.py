@@ -1,6 +1,8 @@
 import copy
 import logging
+from functools import reduce
 from itertools import combinations
+from operator import mul
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Type, Union
 
@@ -8,7 +10,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from ._columns import holds_numbers, is_boolean, is_date, is_extension, is_integer, require_floats
+from ._columns import holds_numbers, is_boolean, is_date, is_extension, is_integer, is_numeric, require_floats
 from ._encoders import (
     ObjectOrdinalEncoder,
     TextLabelEncoder,
@@ -19,7 +21,7 @@ from ._encoders import (
 )
 from ._operations import DATETIME_PARTS, SCALERS, aggregation_name, datetime_features
 from .base import FeatureEngineeringBase
-from .constants import BINNING_STRATEGIES, HIGH_CARDINALITY_COUNT, POLYNOMIAL_DEGREE, RATIO_EPSILON
+from .constants import BIN_LABELS, BINNING_STRATEGIES, HIGH_CARDINALITY_COUNT, POLYNOMIAL_DEGREE, RATIO_EPSILON
 from .exceptions import (
     ConstantColumnError,
     DataTypeError,
@@ -29,7 +31,14 @@ from .exceptions import (
     ValidationError,
 )
 from .transformers import ColumnFunction, Log, Power, Scale, Sqrt
-from .utils import require_finite, require_list, require_single_values, validate_columns, validate_numeric_columns
+from .utils import (
+    require_finite,
+    require_list,
+    require_single_values,
+    validate_columns,
+    validate_numeric_columns,
+    warn_about_4_0,
+)
 
 # Configure logging
 if TYPE_CHECKING:
@@ -79,6 +88,10 @@ def flag_values(values: pd.Series, condition: Any) -> pd.Series:
     return matches.astype(int)  # raises if the function returns nothing for a known value
 
 
+SAVED_TRANSFORMERS = ("save_transformers() and load_transformers() will be gone, because loaded encoders and scalers are not "
+                      "applied to new data. Save a FeaturePipeline instead. to_pipeline() makes one from your steps")
+
+
 class FeatureEngineer(FeatureEngineeringBase):
     """
     Feature engineering class for transforming and creating features.
@@ -118,7 +131,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         Only calls with inplace=True count. The pipeline isn't fitted yet. Changes made to
         df directly are not part of it, and neither are those of other classes.
 
-        The results are the same, with one exception: without labels, a bin is
+        The results are the same, with one exception: a bin without a name is
         a number instead of an interval.
 
         Returns:
@@ -278,6 +291,10 @@ class FeatureEngineer(FeatureEngineeringBase):
             if dummy_na:
                 categories.append('nan')
             encoders[f"{col}_onehot"] = None
+            named = dummies.columns.str.endswith('.0')  # all but the last one, which is for missing values
+            if dummy_na and is_numeric(df_result[col]) and named.any() and named[:-1].all():
+                warn_about_4_0(f"the new columns of '{col}' will have names such as '{col}_1' instead of '{col}_1.0'. For "
+                               "the new names, convert whole numbers with astype('Int64') first")
             if categories:
                 encoder = TextOneHotEncoder(
                     categories=[np.array(categories, dtype=object)],
@@ -463,47 +480,39 @@ class FeatureEngineer(FeatureEngineeringBase):
         if not valid_cols:
             return df_result if not inplace else self
 
-        features_created = 0
-
+        products = {}  # the columns to multiply, by the name of the result
         if degree == 2:
             if not interaction_only:
-                for col in valid_cols:
-                    df_result[f"{col}_squared"] = _without_overflow(df_result, [col] * 2)[0] ** 2
-                    features_created += 1
-
-            for i, col1 in enumerate(valid_cols):
-                for col2 in valid_cols[i + 1:]:
-                    first, second = _without_overflow(df_result, [col1, col2])
-                    df_result[f"{col1}_x_{col2}"] = first * second
-                    features_created += 1
-
-        elif degree == 3 and not interaction_only:
-            for col in valid_cols:
-                df_result[f"{col}_squared"] = _without_overflow(df_result, [col] * 2)[0] ** 2
-                df_result[f"{col}_cubed"] = _without_overflow(df_result, [col] * 3)[0] ** 3
-                features_created += 2
-
-        elif degree == 3 and interaction_only:
+                products.update({f"{col}_squared": [col] * 2 for col in valid_cols})
+            products.update({f"{col1}_x_{col2}": [col1, col2] for col1, col2 in combinations(valid_cols, 2)})
+        elif interaction_only:
             if len(valid_cols) < 3:
                 logger.warning(
                     "degree=3 with interaction_only=True requires at least 3 "
                     f"valid numeric columns, got {len(valid_cols)}. No features created."
                 )
-            else:
-                for col1, col2, col3 in combinations(valid_cols, 3):
-                    first, second, third = _without_overflow(df_result, [col1, col2, col3])
-                    df_result[f"{col1}_x_{col2}_x_{col3}"] = first * second * third
-                    features_created += 1
+            products = {'_x_'.join(map(str, cols)): list(cols) for cols in combinations(valid_cols, 3)}
+        else:
+            for col in valid_cols:
+                products.update({f"{col}_squared": [col] * 2, f"{col}_cubed": [col] * 3})
 
-        logger.info(f"Created {features_created} polynomial features")
+        overwritten = [name for name in products if name in df_result.columns]
+        if overwritten:
+            warn_about_4_0(f"create_polynomial_features() will raise an error instead of replacing the columns "
+                           f"{overwritten}. Rename or drop them first")
+        for name, factors in products.items():
+            values = _without_overflow(df_result, factors)
+            df_result[name] = values[0] ** len(values) if len(set(factors)) == 1 else reduce(mul, values)
 
-        if not features_created:
+        logger.info(f"Created {len(products)} polynomial features")
+
+        if not products:
             valid_cols = []
         return self._finish(df_result, inplace, ('polynomial', valid_cols, {
             'degree': degree, 'interaction_only': interaction_only}))
 
     def create_binning(self, column: str, bins: Union[int, List[float]],
-                       labels: Optional[List[str]] = None,
+                       labels: Union[List[str], str, None] = None,
                        strategy: str = 'quantile',
                        inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
         """
@@ -514,7 +523,9 @@ class FeatureEngineer(FeatureEngineeringBase):
             bins: Number of bins or list of bin edges. Each bin includes its upper
                 edge but not its lower one. Values outside the edges become
                 missing, with a warning.
-            labels: Labels for bins (optional)
+            labels: A list with a name for each bin, 'intervals' for the range of each bin, or
+                'numbers' for 0, 1, 2 and so on, as the 'bin' step of FeaturePipeline returns.
+                The default is 'intervals', and 'numbers' from version 4.0 on
             strategy: Binning strategy ('quantile' or 'uniform')
             inplace: If True, modifies internal dataframe. Default False.
 
@@ -535,6 +546,13 @@ class FeatureEngineer(FeatureEngineeringBase):
         """
         if strategy not in BINNING_STRATEGIES:
             raise ValueError("strategy must be 'quantile' or 'uniform'")
+        if isinstance(labels, str) and labels not in BIN_LABELS:
+            raise InvalidMethodError(labels, BIN_LABELS)
+        if labels is None:
+            warn_about_4_0("create_binning() will number the bins unless you pass labels. Pass labels='intervals' to keep "
+                           "today's result, or labels='numbers' for the new one")
+        names = None if labels is None or isinstance(labels, str) else labels
+        given = False if labels == 'numbers' else names  # pandas numbers the bins if labels is False
 
         df_result = self.df if inplace else self.df.copy()
 
@@ -562,31 +580,33 @@ class FeatureEngineer(FeatureEngineeringBase):
                     df_result[new_col_name] = pd.qcut(
                         df_result[column],
                         q=bins,
-                        labels=labels,
+                        labels=given,
                         duplicates='drop'
                     )
                 else:
                     df_result[new_col_name] = pd.cut(
                         df_result[column],
                         bins=bins,
-                        labels=labels
+                        labels=given
                     )
             else:
                 df_result[new_col_name] = pd.cut(
                     df_result[column],
                     bins=bins,
-                    labels=labels
+                    labels=given
                 )
                 outside = int((df_result[new_col_name].isna() & df_result[column].notna()).sum())
                 if outside:
                     logger.warning(f"Column '{column}' has {outside} value(s) outside the bin edges. They are "
                                    f"missing in '{new_col_name}'. The lowest edge itself is not in any bin.")
+            if given is False:
+                df_result[new_col_name] = df_result[new_col_name].astype(float)  # missing values need it
             logger.info(f"Binned column '{column}' into '{new_col_name}'")
         except Exception as e:
             logger.error(f"Error binning column '{column}': {e}")
             raise
 
-        return self._finish(df_result, inplace, ('bin', [column], {'bins': bins, 'strategy': strategy, 'labels': labels}))
+        return self._finish(df_result, inplace, ('bin', [column], {'bins': bins, 'strategy': strategy, 'labels': names}))
 
     def create_log_transform(self, columns: List[str], inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
         """
@@ -864,6 +884,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         """
         if not self.encoders and not self.scalers:
             raise TransformerNotFittedError("encoder or scaler")
+        warn_about_4_0(SAVED_TRANSFORMERS)
 
         transformers = {
             'encoders': self.encoders,
@@ -887,6 +908,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         Raises:
             FileNotFoundError: If filepath doesn't exist
         """
+        warn_about_4_0(SAVED_TRANSFORMERS)
         try:
             transformers = joblib.load(filepath)
             self.encoders = transformers.get('encoders', {})

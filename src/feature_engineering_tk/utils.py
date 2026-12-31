@@ -6,13 +6,15 @@ all feature engineering toolkit classes.
 """
 
 import logging
+import sys
+import warnings
 from typing import Any, List, Optional, Sequence, Union
 
 import numpy as np
 import pandas as pd
 
 from ._columns import countable, holds_dates, is_category, is_infinite, is_numeric, is_sparse, is_text
-from .constants import EFFECT_SIZE_NAMES, ID_DISTINCT_RATIO, ID_MIN_DISTINCT
+from .constants import EFFECT_SIZE_NAMES, ID_DISTINCT_RATIO, ID_MIN_DISTINCT, NEXT_PANDAS, NEXT_PYTHON
 from .exceptions import ColumnNotFoundError, DataTypeError, InfiniteValuesError, ValidationError
 
 logger = logging.getLogger(__name__)
@@ -339,3 +341,21 @@ def to_json_types(value: Any) -> Any:
             return 'Infinity' if value > 0 else '-Infinity'
         return float(value)
     return str(value)
+
+
+def _check_versions() -> None:
+    """Warn at import if version 4.0 won't support this version of Python or pandas."""
+    pandas_version = tuple(int(part) for part in pd.__version__.split('.')[:2])
+    if sys.version_info < NEXT_PYTHON or pandas_version < NEXT_PANDAS:
+        warn_about_4_0(f"feature-engineering-tk needs Python {'.'.join(map(str, NEXT_PYTHON))} and pandas "
+                       f"{'.'.join(map(str, NEXT_PANDAS))} or later. Until you upgrade, pip keeps installing 3.x")
+
+
+def warn_about_4_0(change: str, stacklevel: int = 3) -> None:
+    """
+    Warn the caller of a public function about something that version 4.0 changes.
+
+    The message says how to write the code so that it works in both versions. docs/upgrading.md
+    lists all of them.
+    """
+    warnings.warn(f'In version 4.0, {change}', FutureWarning, stacklevel=stacklevel)

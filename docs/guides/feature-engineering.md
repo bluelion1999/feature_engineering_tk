@@ -56,7 +56,7 @@ All three raise an error for a column with infinite values or without any values
 
 ```python
 engineer.create_polynomial_features(['age', 'revenue'], degree=2)
-engineer.create_binning('age', bins=4, strategy='quantile')
+engineer.create_binning('age', bins=4, labels='intervals', strategy='quantile')
 engineer.create_binning('salary', bins=[0, 50_000, 100_000, np.inf], labels=['low', 'medium', 'high'])
 engineer.create_datetime_features('date', features=['month', 'dayofweek', 'is_weekend'])
 engineer.create_datetime_features('date', features=['month'], cyclical=True)  # date_month_sin, date_month_cos
@@ -107,35 +107,23 @@ features = create_time_features(
 
 For new data, include enough earlier rows to fill the longest window, and keep only the new rows afterwards.
 
-## Saving fitted encoders and scalers
+## The same steps on new data
 
-To apply the same steps to new data, use [`FeaturePipeline`](pipelines.md), which handles all of this for you.
-
-Every encoding or scaling call stores what it fitted, even with `inplace=False`. Start from a fresh `FeatureEngineer` so that you save only what you need.
+`to_pipeline()` turns the steps you ran with `inplace=True` into a [`FeaturePipeline`](pipelines.md), which learns from training data and applies the same values to new data. You can save it with joblib:
 
 ```python
+import joblib
+
 engineer = FeatureEngineer(df)
 engineer.encode_categorical_onehot(['city'], inplace=True)
 engineer.scale_features(['age'], inplace=True)
-engineer.save_transformers('transformers.joblib')
 
-loaded = FeatureEngineer(df)
-loaded.load_transformers('transformers.joblib')
-print(list(loaded.encoders), list(loaded.scalers))  # ['city_onehot'] ['standard_scaler']
+pipeline = engineer.to_pipeline().fit(df)
+joblib.dump(pipeline, 'pipeline.joblib')
+
+new = pd.DataFrame({'age': [30, 60], 'city': ['Lima', 'Paris'], 'salary': 1, 'revenue': 1,
+                    'education': 'Master', 'date': pd.Timestamp('2025-06-01')})
+joblib.load('pipeline.joblib').transform(new)  # 'Paris' was never seen, so it is all zeros
 ```
 
-Loading does not apply them. Calling `encode_...` or `scale_features` again fits to the new data, which gives different results from training. Apply the stored scikit-learn objects yourself:
-
-```python
-new = pd.DataFrame({'age': [30, 60], 'city': ['Lima', 'Paris']})
-
-new['age'] = loaded.scalers['standard_scaler'].transform(new[['age']])
-
-encoder = loaded.encoders['city_onehot']
-encoded = encoder.transform(new[['city']])
-new[encoder.get_feature_names_out()] = encoded  # 'Paris' was never seen, so it is all zeros
-```
-
-`encode_categorical_label()` stores its encoder as `'<column>_label'`. It takes one column, such as `encoder.transform(new['city'])`, and gives an error for missing values and for values it hasn't seen.
-
-The package must be installed wherever you load the file. Only load files you trust: joblib files can run code when loaded.
+`save_transformers()` and `load_transformers()` store only the encoders and scalers, and don't apply them. Version 4.0 [removes them](../upgrading.md#preparing-for-40). Until then, the stored scikit-learn objects are in the attributes `encoders` and `scalers`.

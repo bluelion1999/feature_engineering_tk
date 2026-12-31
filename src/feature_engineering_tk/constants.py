@@ -44,6 +44,7 @@ ZSCORE_THRESHOLD = 3.0
 # Transformations
 AGGREGATIONS = ['mean', 'median', 'std', 'var', 'min', 'max', 'sum', 'count', 'nunique']
 WINDOW_FUNCTIONS = ['mean', 'median', 'std', 'min', 'max', 'sum', 'count']
+BIN_LABELS = ['intervals', 'numbers']
 BINNING_STRATEGIES = ['quantile', 'uniform']
 MISSING_INDICATOR_SUFFIX = '_was_missing'
 RATIO_EPSILON = 1e-8
@@ -108,3 +109,7 @@ SMALLEST_SPREAD = 1e-9  # Below this share of the values' size, rounding errors 
 
 # Reports
 REPORT_WIDTH = 80
+
+# The oldest versions that 4.0 will support
+NEXT_PYTHON = (3, 11)
+NEXT_PANDAS = (2, 2)

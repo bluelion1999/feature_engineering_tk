@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 
-from ._pipeline_steps import Step, build_step
+from ._pipeline_steps import Changes, build_step
 from .exceptions import (
     ColumnNotFoundError,
     EmptyDataFrameError,
@@ -27,8 +27,8 @@ class FeaturePipeline(TransformerMixin, BaseEstimator):
 
     Args:
         steps: List of (name, columns) or (name, columns, options), run in order.
-            Names: impute, indicate_missing, cap_outliers, onehot, ordinal, scale,
-            log, sqrt, bin, polynomial, ratio, aggregate, datetime, flag, drop.
+            Names: impute, indicate_missing, cap_outliers, onehot, ordinal,
+            group_rare, target_encode, scale, log, sqrt, bin, polynomial, ratio, aggregate, datetime, flag, drop.
             Columns that no step uses pass through unchanged.
 
     Example:
@@ -50,7 +50,7 @@ class FeaturePipeline(TransformerMixin, BaseEstimator):
 
         Args:
             X: Training features, without the target
-            y: Ignored, accepted for scikit-learn
+            y: The target. Only 'target_encode' uses it.
 
         Returns:
             Self
@@ -59,21 +59,26 @@ class FeaturePipeline(TransformerMixin, BaseEstimator):
             TypeError: If X is not a DataFrame, or steps is not a list
             ValidationError: If a step is invalid or can't learn from the data
         """
-        self._fit(X)
+        self._fit(X, y)
         return self
 
     def fit_transform(self, X: pd.DataFrame, y: Any = None) -> pd.DataFrame:
         """
         Learn from training data and return it transformed.
 
+        Always use this for training rows if there is a 'target_encode' step. It
+        encodes each row without using that row's own target, while transform()
+        uses everything it learned, which would leak the target.
+
         Args:
             X: Training features, without the target
-            y: Ignored, accepted for scikit-learn
+            y: The target. Only 'target_encode' uses it.
 
         Returns:
-            Transformed DataFrame, the same as fit(X).transform(X)
+            Transformed DataFrame. Without a 'target_encode' step, it is the same
+            as fit(X).transform(X)
         """
-        return self._fit(X)
+        return self._fit(X, y)
 
     def transform(self, X: pd.DataFrame) -> pd.DataFrame:
         """
@@ -98,7 +103,7 @@ class FeaturePipeline(TransformerMixin, BaseEstimator):
             logger.warning(f"Columns not seen in training are left out: {extra}")
         X = X[expected]
         for step in self.fitted_steps_:
-            X = _apply(step, X)
+            X = _apply(step.apply(X), X)
         return X.copy()
 
     def get_feature_names_out(self, input_features: Optional[Any] = None) -> np.ndarray:
@@ -117,7 +122,7 @@ class FeaturePipeline(TransformerMixin, BaseEstimator):
         self._check_fitted()
         return self.feature_names_out_.copy()
 
-    def _fit(self, X: pd.DataFrame) -> pd.DataFrame:
+    def _fit(self, X: pd.DataFrame, y: Any) -> pd.DataFrame:
         self._check_dataframe(X)
         if X.empty:
             raise EmptyDataFrameError("Cannot fit a FeaturePipeline on an empty DataFrame")
@@ -128,8 +133,7 @@ class FeaturePipeline(TransformerMixin, BaseEstimator):
         result = X
         for step in [build_step(spec) for spec in self.steps]:
             _require_columns(result, step.required)
-            step.fit(result)
-            result = _apply(step, result)
+            result = _apply(step.fit_apply(result, y), result)
             fitted.append(step)
 
         # Set only once everything has worked, so a failed fit keeps the earlier one
@@ -158,9 +162,8 @@ def _require_columns(X: pd.DataFrame, columns: List[str]) -> None:
             raise ColumnNotFoundError(column, list(X.columns))
 
 
-def _apply(step: Step, X: pd.DataFrame) -> pd.DataFrame:
+def _apply(changes: Changes, X: pd.DataFrame) -> pd.DataFrame:
     """Return a new DataFrame with a step's changes. New columns go at the end."""
-    changes = step.apply(X)
     kept = X.drop(columns=changes.removed)
     taken = [name for name in changes.new if name in kept.columns]
     if taken:

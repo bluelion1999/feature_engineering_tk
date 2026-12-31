@@ -42,6 +42,8 @@ analyzer.get_high_correlations(threshold=0.7)
 analyzer.calculate_vif()  # above 10 means high multicollinearity
 ```
 
+The IQR method skips columns that are mostly one value, with a warning. Use the z-score method for those.
+
 ## Column type suggestions
 
 ```python

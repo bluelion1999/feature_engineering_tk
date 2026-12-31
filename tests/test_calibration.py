@@ -11,8 +11,9 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy import stats
+from sklearn.linear_model import LinearRegression
 
-from feature_engineering_tk import TargetAnalyzer, statistical_utils
+from feature_engineering_tk import FeaturePipeline, TargetAnalyzer, statistical_utils
 
 
 def _null_rejection_rate(draw_groups, n_features=600, seed=0):
@@ -114,3 +115,65 @@ def test_polynomial_suggestion_finds_real_curvature():
         found = TargetAnalyzer(df, 'y', task='regression').suggest_feature_engineering()
         fired += any('polynomial' in s['suggestion'] for s in found)
     assert fired >= 95
+
+
+def _binning_rate(draw, n_sims, n=200):
+    """Share of features for which binning is suggested, over datasets of three features."""
+    rng = np.random.default_rng(0)
+    fired = 0
+    for _ in range(n_sims):
+        y = np.repeat([0, 1], n // 2)
+        df = pd.DataFrame({f'x{i}': draw(rng, y) for i in range(3)}).assign(y=y)
+        found = TargetAnalyzer(df, 'y', task='classification').suggest_feature_engineering()
+        fired += sum(s['category'] == 'binning' for s in found)
+    return fired / (3 * n_sims)
+
+
+@pytest.mark.parametrize('draw', [
+    pytest.param(lambda r, y: r.normal(size=len(y)), id='normal-noise'),
+    pytest.param(lambda r, y: r.lognormal(size=len(y)), id='skewed-noise'),
+    pytest.param(lambda r, y: r.poisson(2, size=len(y)), id='count-noise'),
+])
+def test_binning_suggestion_rarely_fires_for_noise(draw):
+    """The suggestion tests at 1%. Allow for Monte Carlo error."""
+    assert _binning_rate(draw, 200) <= 0.02
+
+
+def test_binning_suggestion_finds_a_class_in_the_middle():
+    """One class lies between two halves of the other, so their means are the same."""
+    def draw(rng, y):
+        return np.where(y == 1, rng.normal(0, 0.5, len(y)), rng.normal(0, 2, len(y)))
+    assert _binning_rate(draw, 40) >= 0.9
+
+
+def _r2_with_target_encoding(category_effect, cross_fitted, n=300, n_categories=100, n_sims=40):
+    """
+    Average R-squared on new data of a linear model on one real feature and an encoded category.
+
+    The real feature alone explains 0.2 of the variance when categories have no effect.
+    """
+    rng = np.random.default_rng(0)
+    scores = []
+    for _ in range(n_sims):
+        effects = rng.normal(0, category_effect, n_categories)
+        category, x = rng.integers(0, n_categories, 2 * n), rng.normal(size=2 * n)
+        y = effects[category] + 0.5 * x + rng.normal(size=2 * n)
+        X = pd.DataFrame({'c': category})
+        pipe = FeaturePipeline([('target_encode', ['c'])])
+        train = pipe.fit_transform(X[:n], y[:n])
+        if not cross_fitted:
+            train = pipe.transform(X[:n])
+        model = LinearRegression().fit(np.column_stack([train, x[:n]]), y[:n])
+        scores.append(model.score(np.column_stack([pipe.transform(X[n:]), x[n:]]), y[n:]))
+    return np.mean(scores)
+
+
+def test_target_encoding_noise_does_not_hurt_a_model():
+    assert _r2_with_target_encoding(0, cross_fitted=True) >= 0.17
+    # The same check catches a leak: encoding training rows with their own targets
+    assert _r2_with_target_encoding(0, cross_fitted=False) <= 0.1
+
+
+def test_target_encoding_finds_real_category_effects():
+    """At most 0.56 of the variance can be explained."""
+    assert _r2_with_target_encoding(1, cross_fitted=True) >= 0.35

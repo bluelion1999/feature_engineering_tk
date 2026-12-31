@@ -151,6 +151,15 @@ class Step:
         """Return the changes to make to X, using only what fit() learned."""
         raise NotImplementedError
 
+    def fit_apply(self, X: pd.DataFrame, y: Any) -> Changes:
+        """
+        Learn from training data and return the changes to make to it.
+
+        Only steps that learn from the target override this.
+        """
+        self.fit(X)
+        return self.apply(X)
+
 
 class Impute(Step):
     STRATEGIES = ['mean', 'median', 'mode', 'fill_value']
@@ -300,6 +309,161 @@ class Ordinal(Step):
             _warn_unknown(X[column], positions, "They are encoded as -1.")
             replaced[column] = np.where(positions == -2, np.nan, positions.astype(float))
         return Changes(replaced=replaced)
+
+
+class GroupRare(Step):
+    def __init__(self, columns: List[str], min_share: float = 0.01, other: str = 'other'):
+        super().__init__(columns)
+        _check_positive('min_share', min_share)
+        if min_share > 1:
+            raise ValidationError(f"min_share is a share of the rows, so it can't be above 1, got {min_share}")
+        if not isinstance(other, str):
+            raise ValidationError(f"other must be text, got {other!r}")
+        self.min_share, self.other = min_share, other
+
+    def fit(self, X):
+        self.kept = {}
+        for column in self.columns:
+            _require_values(X, column)
+            counts = X[column].astype(object).value_counts()
+            self.kept[column] = list(counts.index[counts / counts.sum() >= self.min_share])
+            if not self.kept[column]:
+                logger.warning(f"Every category in column '{column}' is rarer than {self.min_share:.1%}, so all of "
+                               f"them become '{self.other}'")
+
+    def apply(self, X):
+        replaced = {}
+        for column, kept in self.kept.items():
+            values = X[column].astype(object)
+            replaced[column] = values.mask(_positions(values, kept) == -1, self.other)
+        return Changes(replaced=replaced)
+
+
+class TargetEncode(Step):
+    """
+    Replace each category with the average target of its training rows.
+
+    A row's own target must not be part of its value, or a model would learn to
+    trust the leak. Training rows are therefore split into folds, and each is
+    encoded from the other folds. New rows use all of the training data.
+
+    Averages are pulled towards the overall average, as if every category had
+    `smoothing` more rows with exactly that value.
+    """
+
+    TASKS = ['auto', 'classification', 'regression']
+    MAX_LIKELY_CLASSES = 20  # Whole numbers with 3 to this many distinct values may be class codes
+
+    def __init__(self, columns: List[str], smoothing: float = 10.0, folds: int = 5, task: str = 'auto',
+                 random_state: Optional[int] = 42):
+        super().__init__(columns)
+        if not isinstance(smoothing, Number) or not 0 <= smoothing < np.inf:
+            raise ValidationError(f"smoothing must be a number from 0 up, got {smoothing!r}")
+        if not isinstance(folds, (int, np.integer)) or isinstance(folds, bool) or folds < 2:
+            raise ValidationError(f"folds must be a whole number from 2 up, got {folds!r}")
+        _check_choice(task, self.TASKS)
+        self.smoothing, self.folds, self.task, self.random_state = smoothing, folds, task, random_state
+
+    def fit_apply(self, X, y):
+        targets = self._targets(X, y)  # one column of numbers per output
+        self.overall = targets.mean(axis=0)
+        self.categories, self.averages = {}, {}
+        folds = self._assign_folds(targets)
+
+        encoded = {}
+        for column in self.columns:
+            self.categories[column] = _categories(X[column])
+            groups = self._groups(X[column], self.categories[column])
+            n_groups = len(self.categories[column]) + 1
+            self.averages[column] = self._average(groups, targets, n_groups)
+            encoded[column] = np.empty(targets.shape)
+            for fold in range(self.folds):
+                held_out = folds == fold
+                averages = self._average(groups[~held_out], targets[~held_out], n_groups)
+                encoded[column][held_out] = averages[groups[held_out]]
+        return self._changes(encoded)
+
+    def apply(self, X):
+        encoded = {}
+        for column, categories in self.categories.items():
+            positions = _positions(X[column], categories)
+            _warn_unknown(X[column], positions, "They are encoded as the overall average.")
+            encoded[column] = self.averages[column][self._groups(X[column], categories)]
+            encoded[column][positions == -1] = self.overall
+        return self._changes(encoded)
+
+    @staticmethod
+    def _groups(values: pd.Series, categories: List[Any]) -> np.ndarray:
+        """Return each row's category number. Missing values are the last category."""
+        positions = _positions(values, categories)
+        return np.where(positions == -2, len(categories), positions)
+
+    def _average(self, groups: np.ndarray, targets: np.ndarray, n_groups: int) -> np.ndarray:
+        counts = np.bincount(groups, minlength=n_groups)[:, None] + self.smoothing
+        sums = np.column_stack([np.bincount(groups, weights=target, minlength=n_groups) for target in targets.T])
+        # The overall average is the same for every fold. One per fold would tell
+        # a model which fold a row is in, and so something about its target.
+        with np.errstate(invalid='ignore'):
+            averages = (sums + self.smoothing * self.overall) / counts
+        return np.where(counts > 0, averages, self.overall)
+
+    def _assign_folds(self, targets: np.ndarray) -> np.ndarray:
+        """Split rows into folds at random, with the classes spread evenly."""
+        order = np.random.RandomState(self.random_state).permutation(len(targets))
+        if self.classes is not None:
+            order = order[np.lexsort(targets[order].T)]  # keeps the random order within a class
+        folds = np.empty(len(targets), dtype=int)
+        folds[order] = np.arange(len(targets)) % self.folds
+        return folds
+
+    def _changes(self, encoded: Dict[str, np.ndarray]) -> Changes:
+        new = {}
+        for column, values in encoded.items():
+            names = [f"{column}_target"]
+            if values.shape[1] > 1:
+                names = [f"{column}_target_{name}" for name in self.classes]
+            for i, name in enumerate(names):
+                if name in new:
+                    raise ValidationError(f"Step would create column '{name}' twice")
+                new[name] = values[:, i]
+        return Changes(new=new, removed=self.columns)
+
+    def _targets(self, X: pd.DataFrame, y: Any) -> np.ndarray:
+        """Return the target as numbers: itself, 0 and 1 for two classes, or a column per class."""
+        if y is None:
+            raise ValidationError("'target_encode' needs the target. Pass it as y: fit_transform(X, y)")
+        if np.ndim(y) != 1:
+            raise ValidationError(f"The target must be one column, got {np.ndim(y)} dimensions")
+        if len(y) != len(X):
+            raise ValidationError(f"The target has {len(y)} rows, but X has {len(X)}")
+        if isinstance(y, pd.Series) and X.index.is_unique and not y.index.equals(X.index) \
+                and y.index.is_unique and y.index.isin(X.index).all():
+            raise ValidationError("The target has the same index as X in a different order. Use y.loc[X.index]")
+        target = pd.Series(y).reset_index(drop=True)
+        if target.isna().any():
+            raise ValidationError(f"The target is missing in {int(target.isna().sum())} row(s). Remove them first")
+
+        numeric = pd.api.types.is_numeric_dtype(target) and not pd.api.types.is_bool_dtype(target)
+        if self.task == 'regression' and not numeric:
+            raise ValidationError(f"task='regression' needs a target of numbers, got {target.dtype}")
+        self.classes = None
+        distinct = target.nunique()
+        if numeric and (self.task == 'regression' or (self.task == 'auto' and distinct != 2)):
+            numbers = target.to_numpy(dtype=float)
+            if not np.isfinite(numbers).all():
+                raise ValidationError("The target contains infinite values")
+            if self.task == 'auto' and 2 < distinct <= self.MAX_LIKELY_CLASSES and (numbers % 1 == 0).all():
+                logger.warning(f"The target has {distinct} distinct whole numbers, and 'target_encode' averages them. "
+                               "If they are class codes, pass task='classification'. If not, pass task='regression'.")
+            return numbers[:, None]
+
+        if distinct < 2:
+            raise ValidationError("The target needs at least two classes")
+        self.classes = _categories(target.astype(object))
+        positions = _positions(target, self.classes)
+        if distinct == 2:
+            return positions[:, None].astype(float)
+        return np.eye(distinct)[positions]
 
 
 class Scale(Step):
@@ -570,6 +734,8 @@ STEPS = {
     'cap_outliers': CapOutliers,
     'onehot': OneHot,
     'ordinal': Ordinal,
+    'group_rare': GroupRare,
+    'target_encode': TargetEncode,
     'scale': Scale,
     'log': Log,
     'sqrt': Sqrt,

@@ -187,7 +187,7 @@ class QualityMixin:
             if high_missing:
                 recommendations.append(
                     f"⚠ {len(high_missing)} features have >50% missing values: "
-                    f"{', '.join(high_missing[:3])}{'...' if len(high_missing) > 3 else ''}. "
+                    f"{', '.join(map(str, high_missing[:3]))}{'...' if len(high_missing) > 3 else ''}. "
                     "Consider dropping or imputing."
                 )
 
@@ -200,7 +200,7 @@ class QualityMixin:
         if quality['constant_features']:
             recommendations.append(
                 f"⚠ {len(quality['constant_features'])} constant features provide no information. "
-                f"Consider dropping: {', '.join(quality['constant_features'][:3])}"
+                f"Consider dropping: {', '.join(map(str, quality['constant_features'][:3]))}"
             )
 
         if quality['leakage_suspects']:
@@ -278,7 +278,7 @@ class QualityMixin:
                 if len(high_vif) > 0:
                     recommendations.append(
                         f"📉 {len(high_vif)} features have high multicollinearity (VIF>10). "
-                        f"Consider removing: {', '.join(high_vif.head(3)['feature'].tolist())}"
+                        f"Consider removing: {', '.join(map(str, high_vif.head(3)['feature']))}"
                     )
         except Exception as e:
             logger.debug(f"Could not compute VIF recommendations: {e}")

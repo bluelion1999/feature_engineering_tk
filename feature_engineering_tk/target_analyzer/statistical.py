@@ -572,7 +572,7 @@ class StatisticalMixin:
         nan_counts = self.df[numeric_features].isna().sum()
         cols_with_nan = nan_counts[nan_counts > 0]
         if len(cols_with_nan) > 0:
-            preview = ', '.join(cols_with_nan.index.tolist()[:5])
+            preview = ', '.join(map(str, cols_with_nan.index[:5]))
             more = ', ...' if len(cols_with_nan) > 5 else ''
             logger.warning(
                 f"Filling {int(cols_with_nan.sum())} missing value(s) with 0 across "

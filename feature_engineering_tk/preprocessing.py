@@ -1,15 +1,19 @@
 import pandas as pd
 import numpy as np
+import json
 import logging
 from typing import List, Optional, Union, Dict, Any, Callable
 from datetime import datetime
+from numbers import Number
 
 from .base import FeatureEngineeringBase
 from .utils import (
     validate_columns,
     get_numeric_columns,
     validate_numeric_columns,
-    get_string_columns
+    get_string_columns,
+    has_decimals,
+    to_json_types
 )
 from .exceptions import (
     ValidationError,
@@ -22,6 +26,85 @@ from .data_analysis import DataAnalyzer
 
 # Configure logging
 logger = logging.getLogger(__name__)
+
+
+def _fill_numbers(df: pd.DataFrame, fill_values: pd.Series) -> None:
+    """Fill missing numbers in df, one value per column."""
+    for col, value in fill_values.items():
+        if not df[col].isna().any() or pd.isna(value):
+            continue
+        if pd.api.types.is_integer_dtype(df[col]) and value % 1 != 0:
+            df[col] = df[col].astype('Float64')  # nullable integers can't hold a fraction
+        df[col] = df[col].fillna(value)
+
+
+def _convert(values: pd.Series, dtype: Any) -> pd.Series:
+    """Convert a column, raising ValueError where pandas would change what values mean."""
+    if pd.api.types.pandas_dtype(dtype) == np.dtype(bool):
+        if values.isna().any():
+            raise ValueError("missing values would become True. Fill them first, or use 'boolean'")
+        if any(isinstance(value, str) for value in values.astype(object)):
+            raise ValueError("any text would become True, even 'False'. Map the text to True and False first")
+
+    with np.errstate(over='ignore', invalid='ignore'):  # both are checked below
+        converted = values.astype(dtype)
+
+    before = _as_numbers(values)
+    if pd.api.types.is_float_dtype(converted) and pd.api.types.is_numeric_dtype(before):
+        if (_infinite(converted) & ~_infinite(before)).any():
+            raise ValueError("some numbers are outside the range of the new type")
+    elif pd.api.types.is_integer_dtype(converted) and pd.api.types.is_float_dtype(before):
+        change = (converted.astype(float) - before.astype(float)).abs().fillna(0)
+        if (change >= 1).any():
+            raise ValueError("some numbers are outside the range of the new type")
+        if (change > 0).any():
+            logger.warning(f"Column '{values.name}' has {int((change > 0).sum())} value(s) with decimals. "
+                           f"Converting to {dtype} drops the decimals.")
+    elif pd.api.types.is_integer_dtype(converted) and pd.api.types.is_integer_dtype(before):
+        if (converted.dropna().astype(object) != before.dropna().astype(object)).any():
+            raise ValueError("some numbers are outside the range of the new type")
+    return converted
+
+
+def _as_numbers(values: pd.Series) -> pd.Series:
+    """Return a column's values as numbers if they are numbers or text, whatever its dtype."""
+    if pd.api.types.is_numeric_dtype(values):
+        return values
+    values = values.astype(object)
+    if all(isinstance(value, (str, Number)) for value in values.dropna()):
+        return pd.to_numeric(values, errors='coerce')
+    return values
+
+
+def _infinite(values: pd.Series) -> np.ndarray:
+    return np.isinf(values.astype('Float64').to_numpy(dtype=float, na_value=np.nan))
+
+
+def _lengths(values: pd.Series) -> pd.Series:
+    """Return the length of each text or list, and missing for anything else."""
+    if not (isinstance(values.dtype, pd.CategoricalDtype) or pd.api.types.is_object_dtype(values)):
+        return values.str.len()
+    lengths = [len(value) if hasattr(value, '__len__') else np.nan for value in values]
+    return pd.Series(lengths, index=values.index, dtype=float if np.nan in lengths else 'int64')
+
+
+def _text_values(values: pd.Series) -> pd.Series:
+    """Return the values that are text, indexed by their position in the column."""
+    values = values.reset_index(drop=True)
+    if isinstance(values.dtype, pd.CategoricalDtype):
+        values = values.astype(object)
+    if not pd.api.types.is_object_dtype(values):
+        return values[values.notna()]
+    return values[[isinstance(value, str) for value in values]]
+
+
+def _with_text(values: pd.Series, text: pd.Series) -> pd.Series:
+    """Return a column with its text replaced, given the new text by position."""
+    if isinstance(values.dtype, pd.CategoricalDtype):
+        values = values.astype(object)
+    values = values.copy()
+    values.iloc[text.index] = text.to_numpy()
+    return values
 
 
 class DataPreprocessor(FeatureEngineeringBase):
@@ -104,7 +187,8 @@ class DataPreprocessor(FeatureEngineeringBase):
             strategy: Strategy to use ('drop', 'fill_value', 'mean', 'median',
                      'mode', 'forward_fill', 'backward_fill', 'interpolate')
             columns: List of columns to process. If None, processes all columns.
-            fill_value: Value to fill when strategy='fill_value'
+            fill_value: Value to fill when strategy='fill_value', or a dictionary of
+                values by column
             method: Interpolation method when strategy='interpolate'
             inplace: If True, modifies internal dataframe. Default False.
 
@@ -165,6 +249,16 @@ class DataPreprocessor(FeatureEngineeringBase):
         elif strategy == 'fill_value':
             if fill_value is None:
                 raise ValueError("fill_value must be provided when using 'fill_value' strategy")
+            for col in columns:
+                if not isinstance(df_result[col].dtype, pd.CategoricalDtype) or not df_result[col].isna().any():
+                    continue
+                value = fill_value
+                if isinstance(fill_value, (dict, pd.Series)):  # one value per column
+                    if col not in fill_value:
+                        continue
+                    value = fill_value[col]
+                if value not in df_result[col].cat.categories:
+                    df_result[col] = df_result[col].cat.add_categories([value])
             df_result[columns] = df_result[columns].fillna(fill_value)
 
         elif strategy == 'mean':
@@ -173,7 +267,7 @@ class DataPreprocessor(FeatureEngineeringBase):
                 logger.warning("No numeric columns found for mean strategy")
             else:
                 means = df_result[numeric_cols].mean()  # Pre-compute once
-                df_result[numeric_cols] = df_result[numeric_cols].fillna(means)
+                _fill_numbers(df_result, means)
 
         elif strategy == 'median':
             numeric_cols = get_numeric_columns(df_result, columns)
@@ -181,7 +275,7 @@ class DataPreprocessor(FeatureEngineeringBase):
                 logger.warning("No numeric columns found for median strategy")
             else:
                 medians = df_result[numeric_cols].median()  # Pre-compute once
-                df_result[numeric_cols] = df_result[numeric_cols].fillna(medians)
+                _fill_numbers(df_result, medians)
 
         elif strategy == 'mode':
             for col in columns:
@@ -227,7 +321,10 @@ class DataPreprocessor(FeatureEngineeringBase):
         Remove duplicate rows.
 
         Args:
-            subset: Columns to consider for identifying duplicates
+            subset: Column or columns to consider for identifying duplicates. If None
+                or empty, all columns are considered. If one of them
+                doesn't exist, no rows are removed and a warning is logged,
+                because the remaining columns could match rows that aren't duplicates.
             keep: Which duplicates to keep ('first', 'last', False)
             inplace: If True, modifies internal dataframe. Default False.
 
@@ -242,10 +339,13 @@ class DataPreprocessor(FeatureEngineeringBase):
 
         df_result = self.df if inplace else self.df.copy()
 
+        if isinstance(subset, str):
+            subset = [subset]
+        subset = subset or None
         if subset is not None:
-            subset = validate_columns(df_result, subset)
-            if not subset:
-                subset = None
+            if len(validate_columns(df_result, subset)) < len(subset):
+                logger.warning("No duplicates were removed, because the subset has columns that don't exist")
+                return self if inplace else df_result
 
         rows_before_drop = len(df_result)
         df_result = df_result.drop_duplicates(subset=subset, keep=keep)
@@ -287,7 +387,8 @@ class DataPreprocessor(FeatureEngineeringBase):
             action: Action to take ('remove', 'cap', or 'replace')
             multiplier: IQR multiplier for IQR method
             threshold: Z-score threshold for zscore method
-            replace_with: Value to use when action='replace' ('median', 'mean', or 'nan')
+            replace_with: Value to use when action='replace' ('median', 'mean', or 'nan').
+                The mean is that of the values that aren't outliers.
             inplace: If True, modifies internal dataframe. Default False.
 
         Returns:
@@ -325,7 +426,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         analyzer = DataAnalyzer(df_result)
 
         # Accumulate rows to remove (for 'remove' action)
-        rows_to_remove = set()
+        rows_to_remove = np.zeros(len(df_result), dtype=bool)
 
         for col in columns:
 
@@ -341,11 +442,6 @@ class DataPreprocessor(FeatureEngineeringBase):
                 Q1 = df_result[col].quantile(0.25)
                 Q3 = df_result[col].quantile(0.75)
                 IQR = Q3 - Q1
-                if IQR == 0:
-                    logger.warning(f"Column '{col}' has no spread between its quartiles, so the iqr method "
-                                   f"would treat every other value as an outlier. It is left unchanged; "
-                                   f"consider method='zscore'.")
-                    continue
                 lower_bound = Q1 - multiplier * IQR
                 upper_bound = Q3 + multiplier * IQR
 
@@ -363,9 +459,8 @@ class DataPreprocessor(FeatureEngineeringBase):
             logger.info(f"Detected {outlier_count} outliers in '{col}' ({outlier_pct:.1f}%) using {method} method")
 
             if action == 'remove':
-                # Accumulate indices to remove (apply once at end)
-                outlier_indices = outlier_mask[outlier_mask].index
-                rows_to_remove.update(outlier_indices)
+                # Accumulate rows to remove, by position because index labels can repeat (apply once at end)
+                rows_to_remove |= outlier_mask.fillna(False).to_numpy(dtype=bool)
                 # Warn if removing too many rows
                 if outlier_count > len(df_result) * self.DESTRUCTIVE_OPERATION_THRESHOLD:
                     logger.warning(f"Outliers in '{col}' represent {outlier_pct:.1f}% of data. "
@@ -402,13 +497,13 @@ class DataPreprocessor(FeatureEngineeringBase):
                 if replace_with == 'median':
                     df_result.loc[outlier_mask, col] = df_result[col].median()
                 elif replace_with == 'mean':
-                    df_result.loc[outlier_mask, col] = df_result[col].mean()
+                    df_result.loc[outlier_mask, col] = df_result.loc[~outlier_mask, col].mean()
                 elif replace_with == 'nan':
                     df_result.loc[outlier_mask, col] = np.nan
 
         # Apply row removal once at end (if action='remove')
-        if action == 'remove' and rows_to_remove:
-            df_result = df_result.drop(index=rows_to_remove)
+        if action == 'remove' and rows_to_remove.any():
+            df_result = df_result[~rows_to_remove]
 
         if inplace:
             df_result = df_result.reset_index(drop=True)
@@ -431,14 +526,17 @@ class DataPreprocessor(FeatureEngineeringBase):
         Convert column data types.
 
         Args:
-            dtype_map: Dictionary mapping column names to target dtypes
+            dtype_map: Dictionary mapping column names to target dtypes. Converting
+                decimals to integers drops the decimals, with a warning.
             inplace: If True, modifies internal dataframe. Default False.
 
         Returns:
             DataFrame with converted dtypes
 
         Raises:
-            ValidationError: If a column can't be converted. No column is changed.
+            ValidationError: If a column can't be converted, a number doesn't fit the
+                new type, or text or missing values would become True or False.
+                No column is changed.
         """
         if not isinstance(dtype_map, dict):
             raise TypeError("dtype_map must be a dictionary")
@@ -458,7 +556,7 @@ class DataPreprocessor(FeatureEngineeringBase):
                 if dtype == 'datetime':
                     converted[col] = pd.to_datetime(df_result[col])
                 else:
-                    converted[col] = df_result[col].astype(dtype)
+                    converted[col] = _convert(df_result[col], dtype)
             except Exception as e:
                 raise ValidationError(f"Could not convert column '{col}' to {dtype}: {e}") from e
 
@@ -509,7 +607,11 @@ class DataPreprocessor(FeatureEngineeringBase):
         if lower is not None and upper is not None and lower >= upper:
             raise ValueError(f"lower bound ({lower}) must be less than upper bound ({upper})")
 
-        df_result[column] = df_result[column].clip(lower=lower, upper=upper)
+        values = df_result[column]
+        if pd.api.types.is_integer_dtype(values) and pd.api.types.is_extension_array_dtype(values.dtype) \
+                and any(bound is not None and bound % 1 != 0 for bound in (lower, upper)):
+            values = values.astype('Float64')  # nullable integers can't hold a fractional bound
+        df_result[column] = values.clip(lower=lower, upper=upper)
         logger.info(f"Clipped '{column}' to range [{lower}, {upper}]")
 
         # Fixed: Update self.df when inplace=True
@@ -547,7 +649,8 @@ class DataPreprocessor(FeatureEngineeringBase):
         # Keep this in sync with the constant_columns check in
         # validate_data_quality() below so both methods agree on what counts
         # as "constant".
-        constant_cols = [col for col in df_result.columns if df_result[col].nunique() <= 1]
+        # Without rows, nothing is known about any column.
+        constant_cols = [col for col in df_result.columns if len(df_result) and df_result[col].nunique() <= 1]
 
         if constant_cols:
             logger.info(f"Removing {len(constant_cols)} constant columns: {constant_cols}")
@@ -571,7 +674,9 @@ class DataPreprocessor(FeatureEngineeringBase):
     def remove_high_cardinality_columns(self, threshold: float = 0.95,
                                          inplace: bool = False) -> Union[pd.DataFrame, 'DataPreprocessor']:
         """
-        Remove columns with very high cardinality.
+        Remove columns with very high cardinality, such as identifiers.
+
+        Decimal numbers are kept, because almost every measurement is distinct.
 
         Args:
             threshold: Cardinality ratio threshold (unique/total)
@@ -593,7 +698,7 @@ class DataPreprocessor(FeatureEngineeringBase):
 
         high_card_cols = []
         for col in df_result.columns:
-            if len(df_result) > 0:  # Avoid division by zero
+            if len(df_result) > 0 and not has_decimals(df_result[col]):
                 cardinality_ratio = df_result[col].nunique() / len(df_result)
                 if cardinality_ratio >= threshold:
                     high_card_cols.append(col)
@@ -713,6 +818,9 @@ class DataPreprocessor(FeatureEngineeringBase):
 
         Returns:
             DataFrame with renamed columns
+
+        Raises:
+            ValidationError: If two columns would get the same name
         """
         if not isinstance(rename_map, dict):
             raise TypeError("rename_map must be a dictionary")
@@ -722,6 +830,11 @@ class DataPreprocessor(FeatureEngineeringBase):
 
         df_result = self.df if inplace else self.df.copy()
 
+        validate_columns(df_result, list(rename_map))  # warns about unknown names
+        new_names = pd.Index([rename_map.get(col, col) for col in df_result.columns])
+        repeated = list(new_names[new_names.duplicated()].unique())
+        if repeated and df_result.columns.is_unique:
+            raise ValidationError(f"Renaming would give several columns the same name: {repeated}")
         df_result = df_result.rename(columns=rename_map)
 
         if inplace:
@@ -758,7 +871,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         df_result = self.df if inplace else self.df.copy()
 
         # Validate columns exist
-        column_order = validate_columns(df_result, column_order)
+        column_order = list(dict.fromkeys(validate_columns(df_result, column_order)))
 
         other_cols = [col for col in df_result.columns if col not in column_order]
         final_order = column_order + other_cols
@@ -880,10 +993,12 @@ class DataPreprocessor(FeatureEngineeringBase):
             Sampled DataFrame
 
         Raises:
-            ValueError: If both n and frac are specified
+            ValueError: If both n and frac are specified, or neither
         """
         if n is not None and frac is not None:
             raise ValueError("Cannot specify both n and frac")
+        if n is None and frac is None:
+            raise ValueError("Specify n or frac")
         if n is not None and n <= 0:
             raise ValueError("n must be positive")
         if frac is not None and not 0 < frac <= 1:
@@ -923,7 +1038,7 @@ class DataPreprocessor(FeatureEngineeringBase):
                              operations: Optional[List[str]] = None,
                              inplace: bool = False) -> Union[pd.DataFrame, 'DataPreprocessor']:
         """
-        Clean string columns with common operations.
+        Clean string columns with common operations. Values that aren't text are kept.
 
         Args:
             columns: String columns to clean
@@ -974,23 +1089,27 @@ class DataPreprocessor(FeatureEngineeringBase):
 
         for col in columns:
 
+            text = _text_values(df_result[col])
+            if text.empty:
+                continue
             # Apply operations in order
             for op in operations:
                 if op == 'strip':
-                    df_result[col] = df_result[col].str.strip()
+                    text = text.str.strip()
                 elif op == 'lower':
-                    df_result[col] = df_result[col].str.lower()
+                    text = text.str.lower()
                 elif op == 'upper':
-                    df_result[col] = df_result[col].str.upper()
+                    text = text.str.upper()
                 elif op == 'title':
-                    df_result[col] = df_result[col].str.title()
+                    text = text.str.title()
                 elif op == 'remove_punctuation':
-                    df_result[col] = df_result[col].str.replace(r'[^\w\s]', '', regex=True)
+                    text = text.str.replace(r'[^\w\s]', '', regex=True)
                 elif op == 'remove_digits':
-                    df_result[col] = df_result[col].str.replace(r'\d+', '', regex=True)
+                    text = text.str.replace(r'\d+', '', regex=True)
                 elif op == 'remove_extra_spaces':
-                    df_result[col] = df_result[col].str.replace(r'\s+', ' ', regex=True)
+                    text = text.str.replace(r'\s+', ' ', regex=True)
 
+            df_result[col] = _with_text(df_result[col], text)
             logger.info(f"Applied {len(operations)} string operations to column '{col}'")
 
         if inplace:
@@ -1042,8 +1161,10 @@ class DataPreprocessor(FeatureEngineeringBase):
         for col in columns:
 
             before_unique = df_result[col].nunique()
-            df_result[col] = df_result[col].str.strip()
-            df_result[col] = df_result[col].str.replace(r'\s+', ' ', regex=True)
+            text = _text_values(df_result[col])
+            if text.empty:
+                continue
+            df_result[col] = _with_text(df_result[col], text.str.strip().str.replace(r'\s+', ' ', regex=True))
             after_unique = df_result[col].nunique()
 
             if before_unique != after_unique:
@@ -1098,7 +1219,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         for col in columns:
 
             new_col = f"{col}{suffix}"
-            df_result[new_col] = df_result[col].str.len()
+            df_result[new_col] = _lengths(df_result[col]).array  # by position, as index labels can repeat
             logger.info(f"Created length feature '{new_col}'")
 
         if inplace:
@@ -1127,7 +1248,7 @@ class DataPreprocessor(FeatureEngineeringBase):
                 - missing_values: Columns with missing data
                 - duplicate_rows: Count of duplicates
                 - constant_columns: Columns with single value
-                - high_cardinality_columns: Columns with >95% unique values
+                - high_cardinality_columns: Columns with >95% unique values, except decimal numbers
                 - infinite_values: Columns with inf/-inf values
                 - issues_found: List of detected issues
 
@@ -1169,7 +1290,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         # agree on what gets flagged/dropped.
         validation['constant_columns'] = [
             col for col in self.df.columns
-            if self.df[col].nunique() <= 1
+            if len(self.df) and self.df[col].nunique() <= 1
         ]
         if validation['constant_columns']:
             validation['issues_found'].append(
@@ -1178,8 +1299,9 @@ class DataPreprocessor(FeatureEngineeringBase):
 
         # High cardinality columns
         for col in self.df.columns:
-            unique_ratio = self.df[col].nunique() / len(self.df)
-            if unique_ratio > self.HIGH_CARDINALITY_THRESHOLD and len(self.df) > 10:
+            if len(self.df) <= 10 or has_decimals(self.df[col]):
+                continue
+            if self.df[col].nunique() / len(self.df) > self.HIGH_CARDINALITY_THRESHOLD:
                 validation['high_cardinality_columns'].append(col)
         if validation['high_cardinality_columns']:
             validation['issues_found'].append(
@@ -1457,16 +1579,16 @@ class DataPreprocessor(FeatureEngineeringBase):
             raise ValidationError("No preprocessing operations to export")
 
         if format == 'json':
-            import json
+            summary = json.dumps(to_json_types({
+                'operations': self._operation_history,
+                'summary': {
+                    'total_operations': len(self._operation_history),
+                    'initial_shape': self._operation_history[0]['shape_before'],
+                    'final_shape': self._operation_history[-1]['shape_after'],
+                }
+            }), indent=2)
             with open(filepath, 'w', encoding='utf-8') as f:
-                json.dump({
-                    'operations': self._operation_history,
-                    'summary': {
-                        'total_operations': len(self._operation_history),
-                        'initial_shape': self._operation_history[0]['shape_before'],
-                        'final_shape': self._operation_history[-1]['shape_after'],
-                    }
-                }, f, indent=2)
+                f.write(summary)
             logger.info(f"Exported preprocessing summary to {filepath} (JSON format)")
 
         elif format == 'markdown':

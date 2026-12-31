@@ -60,6 +60,36 @@ def _curvature(x: pd.Series, y: pd.Series) -> Optional[Dict[str, float]]:
     }
 
 
+def _binned_pvalue(x: pd.Series, y: pd.Series) -> float:
+    """
+    Test whether the classes in y are spread differently across the ranges of x.
+
+    This is a chi-square test on quantile bins. It uses as many bins, from 5 down
+    to 3, as leave an expected count of at least 5 in every cell.
+
+    Returns:
+        The p-value, or NaN if the data can't support 3 bins
+    """
+    values = x.astype(float).to_numpy(dtype=float, na_value=np.nan)
+    known = np.isfinite(values) & y.notna().to_numpy()
+    values = values[known]
+    classes, names = pd.factorize(y[known])
+    if len(values) == 0 or len(names) < 2:
+        return np.nan
+    for bins in (5, 4, 3):
+        edges = np.unique(np.quantile(values, np.linspace(0, 1, bins + 1)))
+        rows = np.searchsorted(edges[1:-1], values, side='left')
+        counts = np.zeros((len(edges) - 1, len(names)))
+        np.add.at(counts, (rows, classes), 1)
+        counts = counts[counts.any(axis=1)]
+        if len(counts) < 3:  # repeated values can leave fewer bins
+            continue
+        _, pvalue, _, expected = stats.chi2_contingency(counts)
+        if expected.min() >= 5:
+            return float(pvalue)
+    return np.nan
+
+
 class SuggestionsMixin:
     """
     Mixin providing feature engineering and model suggestions for TargetAnalyzer.
@@ -213,28 +243,29 @@ class SuggestionsMixin:
                 top_features = corr_df[related].head(2)['feature'].tolist()
                 if len(top_features) >= 2:
                     suggestions.append({
-                        'feature': ', '.join(top_features),
+                        'feature': ', '.join(map(str, top_features)),
                         'suggestion': 'Create interaction terms (multiplication, ratios)',
                         'reason': 'Both features are significantly correlated with the target',
                         'priority': 'medium'
                     })
 
-        # 4. Binning for continuous features with weak linear relationships
+        # 4. Binning, for features whose ranges separate the classes although their averages don't
         if self.task == 'classification' and len(numeric_features) > 0:
-            relationships = self.analyze_feature_target_relationship()
+            relationships = self.analyze_feature_target_relationship(feature_columns=numeric_features)
             if not relationships.empty:
-                weak_linear = relationships[
-                    (relationships['test_type'].str.contains('ANOVA', na=False)) &
-                    (relationships['pvalue'] > 0.05)
-                ]['feature'].tolist()
-
-                for feature in weak_linear[:3]:
-                    suggestions.append({
-                        'feature': feature,
-                        'suggestion': 'Bin into categorical groups',
-                        'reason': 'Weak linear relationship with target - binning may capture non-linear patterns',
-                        'priority': 'low'
-                    })
+                same_average = relationships[relationships['pvalue'] > 0.05]['feature'].tolist()
+                pvalues = pd.Series({feature: _binned_pvalue(self.df[feature], self.df[self.target_column])
+                                     for feature in same_average}, dtype=float).dropna()
+                if len(pvalues):
+                    useful = statistical_utils.apply_multiple_testing_correction(
+                        pvalues.to_numpy(), alpha=self.BINNING_ALPHA)['reject']
+                    for feature in pvalues[useful].sort_values(kind='stable').index[:3]:
+                        suggestions.append({
+                            'feature': feature,
+                            'suggestion': 'Bin into categorical groups',
+                            'reason': 'The classes have similar averages but are spread differently across its range',
+                            'priority': 'low'
+                        })
 
         # 5. Missing value patterns
         missing_info = self.df[features].isnull().sum()

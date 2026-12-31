@@ -60,7 +60,9 @@ preprocessor.rename_columns({'income': 'yearly_income'})
 preprocessor.apply_custom_function('age', lambda age: age * 12, new_column='age_months')
 ```
 
-`convert_dtypes()` raises `ValidationError` if any column can't be converted, and then changes none of them.
+`convert_dtypes()` raises `ValidationError` if any column can't be converted, and then changes none of them. That includes numbers that don't fit the new type, and text or missing values converted to `bool`.
+
+`remove_high_cardinality_columns()` is meant for identifiers. It keeps columns with decimal numbers, because almost every measurement is distinct.
 
 ## Text
 

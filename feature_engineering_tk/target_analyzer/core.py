@@ -32,6 +32,7 @@ class TargetAnalyzerCore(FeatureEngineeringBase):
     NONLINEAR_IMPROVEMENT_THRESHOLD = 1.2  # A squared term must explain 20% more variance than a line
     CURVATURE_ALPHA = 0.01  # Significance level for the squared term
     LEAKAGE_CORRELATION_THRESHOLD = 0.99  # Pearson or Spearman, for numeric targets
+    BINNING_ALPHA = 0.01  # False discovery rate for suggesting that a feature is binned
 
     def __init__(self, df: pd.DataFrame, target_column: str, task: str = 'auto'):
         """

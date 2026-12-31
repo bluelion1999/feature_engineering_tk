@@ -133,6 +133,7 @@ for _method in ('iqr', 'zscore'):
 STEPS = {
     'impute': {}, 'indicate_missing': {}, 'cap_outliers': {}, 'onehot': {}, 'ordinal': {}, 'group_rare': {},
     'target_encode': {}, 'scale': {}, 'log': {}, 'sqrt': {}, 'bin': {}, 'polynomial': {},
+    'clean_text': {}, 'select': {'method': 'variance'},
     'aggregate': {'group_by': 'g'}, 'datetime': {}, 'flag': {'condition': 1}, 'drop': {},
 }
 
@@ -140,6 +141,7 @@ STEPS = {
 READS = {
     'outliers_iqr': lambda d, c: fe.DataAnalyzer(d).detect_outliers_iqr([c]),
     'outliers_zscore': lambda d, c: fe.DataAnalyzer(d).detect_outliers_zscore([c], threshold=1),
+    'quality': lambda d, c: fe.DataPreprocessor(d).validate_data_quality(),
     'vif': lambda d, c: fe.DataAnalyzer(d).calculate_vif(),
     'correlations': lambda d, c: fe.DataAnalyzer(d).get_high_correlations(threshold=0.1),
     'numeric_summary': lambda d, c: fe.DataAnalyzer(d).get_numeric_summary(),

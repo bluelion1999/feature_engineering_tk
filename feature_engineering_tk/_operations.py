@@ -5,8 +5,9 @@ DataPreprocessor and FeatureEngineer apply them to the data they hold. Pipeline
 steps apply them to training data and keep the result for new data.
 """
 
-from typing import Any, List, NamedTuple
+from typing import Any, Dict, List, NamedTuple
 
+import numpy as np
 import pandas as pd
 from sklearn.preprocessing import MinMaxScaler, RobustScaler, StandardScaler
 
@@ -30,6 +31,30 @@ DATETIME_PARTS = {
     'is_month_start': lambda dates: dates.dt.is_month_start.astype(int),
     'is_month_end': lambda dates: dates.dt.is_month_end.astype(int),
 }
+
+
+# After how many units each part of a date starts again
+DATETIME_PERIODS = {'month': 12, 'day': 31, 'dayofweek': 7, 'hour': 24, 'minute': 60, 'second': 60, 'quarter': 4,
+                    'dayofyear': 365.25, 'weekofyear': 52.18}
+
+
+def datetime_features(dates: pd.Series, column: Any, parts: List[str], cyclical: bool = False) -> Dict[str, pd.Series]:
+    """
+    Return the parts of dates by the name of their new column.
+
+    If cyclical, parts that repeat become a sine and a cosine, which place them on
+    a circle. December is then as close to January as January is to February.
+    """
+    result = {}
+    for part in parts:
+        values = DATETIME_PARTS[part](dates)
+        if cyclical and part in DATETIME_PERIODS:
+            numbers = values.astype('Float64').to_numpy(dtype=float, na_value=np.nan)
+            angles = pd.Series(2 * np.pi * numbers / DATETIME_PERIODS[part], index=dates.index)
+            result[f"{column}_{part}_sin"], result[f"{column}_{part}_cos"] = np.sin(angles), np.cos(angles)
+        else:
+            result[f"{column}_{part}"] = values
+    return result
 
 
 class Limits(NamedTuple):

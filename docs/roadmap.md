@@ -23,8 +23,6 @@ Measured with `python -m benchmarks.roadmap_evidence`, on made-up data where the
 
 | Problem | Result | Planned |
 |---|---|---|
-| Choosing features before splitting the data | Pure noise predicts with 83% accuracy. Chosen inside each fold, it's 52% | `select` step, 3.3 |
-| Months as numbers in a linear model | Explain 1% of a yearly pattern. Sine and cosine explain 66% | Cyclical dates, 3.3 |
 | 1,000 one-hot columns for 20,000 rows | 160 MB, where 20 MB is enough | Compact columns, 3.3 |
 | Forest importance | Ranks noise above a real yes/no feature in 20 of 20 runs. Permutation importance does in 2 | Permutation importance, 3.4 |
 | Target encoding with several rows per customer | 100% accuracy in training, 50% for new customers | Groups, 3.4 |
@@ -42,27 +40,7 @@ Measured with `python -m benchmarks.roadmap_evidence`, on made-up data where the
 | Column module | One place that handles missing, infinite, nullable and pyarrow values | M |
 | Steps as scikit-learn transformers | One class per operation, used by the pipeline, `FeatureEngineer` and `DataPreprocessor` | L |
 
-Then the features:
-
-```python
-pipeline = FeaturePipeline([
-    ('clean_text', ['city'], {'operations': ['strip', 'lower']}),
-    ('impute', ['income'], {'strategy': 'median'}),
-    ('datetime', ['signup'], {'features': ['month'], 'cyclical': True}),
-    ('scale', 'numeric', {}),
-    ('select', 'all', {'method': 'importance', 'k': 20}),
-])
-GridSearchCV(make_pipeline(pipeline, model), {'featurepipeline__select__k': [10, 20, 40]})
-```
-
-| Core | What it does | Size |
-|---|---|---|
-| `select` step | Chooses columns in training by variance, correlation or importance, and keeps the same ones for new data | M |
-| Column groups | `'numeric'`, `'text'`, `'datetime'` or `'all'` instead of a list, decided in training | S |
-| Tuning one option | `GridSearchCV` can change `select__k`. Today it can only swap the whole list of steps. Repeated steps need a rule for their names | S, with the foundation |
-| `clean_text` step | The `clean_string_columns()` operations, so `'NYC '` and `'nyc'` are one category in new data too | S |
-| More data quality checks | `validate_data_quality()` also finds placeholder codes such as -999, numbers stored as text, and categories that differ only in case or spaces. It reports them and changes nothing | S |
-| Cyclical dates | Sine and cosine of hour, weekday and month, so December is next to January | S |
+The core features are built and in the [changelog](../CHANGELOG.md): the `select` and `clean_text` steps, column groups, tuning of single options, cyclical dates and more data quality checks.
 
 | Extras | What it does | Size |
 |---|---|---|

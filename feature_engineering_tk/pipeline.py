@@ -1,13 +1,13 @@
 """A scikit-learn transformer that learns feature steps once and applies them to new data."""
 
 import logging
-from typing import Any, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 
-from ._pipeline_steps import Changes, build_step
+from ._pipeline_steps import Changes, build_step, option_names, step_parameters, uses_group
 from .exceptions import (
     ColumnNotFoundError,
     EmptyDataFrameError,
@@ -29,8 +29,13 @@ class FeaturePipeline(TransformerMixin, BaseEstimator):
     Args:
         steps: List of (name, columns) or (name, columns, options), run in order.
             Names: impute, indicate_missing, cap_outliers, onehot, ordinal,
-            group_rare, target_encode, scale, log, sqrt, bin, polynomial, ratio, aggregate, datetime, flag, drop.
-            Columns that no step uses pass through unchanged.
+            group_rare, target_encode, clean_text, scale, log, sqrt, bin, polynomial, ratio, aggregate, datetime,
+            flag, select, drop. Columns that no step uses pass through unchanged.
+            Instead of a list, columns can be 'numeric', 'text', 'datetime' or 'all': the
+            columns of that kind which reach the step in training.
+
+    Every option is a parameter for GridSearchCV and set_params(), such as select__k.
+    A second step with the same name is called scale_2, a third scale_3.
 
     Example:
         >>> pipe = FeaturePipeline([
@@ -107,6 +112,54 @@ class FeaturePipeline(TransformerMixin, BaseEstimator):
             X = _apply(step.apply(X), X)
         return X.copy()
 
+    def get_params(self, deep: bool = True) -> Dict[str, Any]:
+        """
+        Get the parameters: the steps and, if deep, every step's options.
+
+        Args:
+            deep: If True, include options such as select__k
+
+        Returns:
+            Dictionary of parameter names and values
+        """
+        params = super().get_params(deep=False)
+        if deep:
+            for key, step in step_parameters(self.steps).items():
+                params.update({f"{key}__{option}": value for option, value in step.options.items()})
+        return params
+
+    def set_params(self, **params: Any) -> 'FeaturePipeline':
+        """
+        Set the steps, or single options of a step. Call fit again afterwards.
+
+        Args:
+            **params: steps, or options such as select__k=20
+
+        Returns:
+            Self
+
+        Raises:
+            ValueError: If there is no such step or option
+
+        Example:
+            >>> pipe.set_params(select__k=20)
+        """
+        options = {name: params.pop(name) for name in list(params) if '__' in name}
+        super().set_params(**params)
+        if not options:
+            return self
+        available, steps = step_parameters(self.steps), list(self.steps)
+        for name, value in options.items():
+            key, _, option = name.partition('__')
+            if key not in available or option not in option_names(steps[available[key].position]):
+                raise ValueError(f"Invalid parameter '{name}'. Valid parameters: {sorted(self.get_params())}")
+            position = available[key].position
+            spec = steps[position]
+            given = spec[2] if len(spec) == 3 else {}
+            steps[position] = (spec[0], spec[1], {**given, option: value})
+        self.steps = steps
+        return self
+
     def get_feature_names_out(self, input_features: Optional[Any] = None) -> np.ndarray:
         """
         Get the names of the columns that transform returns.
@@ -132,7 +185,12 @@ class FeaturePipeline(TransformerMixin, BaseEstimator):
 
         fitted = []
         result = X
-        for step in [build_step(spec) for spec in self.steps]:
+        # Built before any of them runs, so that mistakes show at once. Groups need the earlier steps' result
+        built = [None if uses_group(spec) else build_step(spec) for spec in self.steps]
+        for spec, step in zip(self.steps, built):
+            step = step or build_step(spec, result)
+            if step is None:
+                continue
             _require_columns(result, step.required)
             result = _apply(step.fit_apply(result, y), result)
             fitted.append(step)

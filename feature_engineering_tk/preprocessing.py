@@ -15,10 +15,14 @@ from .constants import (
     DESTRUCTIVE_SHARE,
     HIGH_CARDINALITY_RATIO,
     IQR_MULTIPLIER,
+    MIN_PLACEHOLDER_COUNT,
     MISSING_INDICATOR_SUFFIX,
     OUTLIER_ACTIONS,
     OUTLIER_METHODS,
+    PLACEHOLDER_NUMBERS,
+    PLACEHOLDER_TEXT,
     REPORT_WIDTH,
+    TEXT_OPERATIONS,
     ZSCORE_THRESHOLD
 )
 from .utils import (
@@ -103,6 +107,38 @@ def _convert(values: pd.Series, dtype: Any) -> pd.Series:
         if (converted.dropna().astype(object) != before.dropna().astype(object)).any():
             raise ValueError("some numbers are outside the range of the new type")
     return converted
+
+
+def _placeholder_numbers(values: pd.Series) -> Dict[Any, int]:
+    """Return numbers such as -999 that occur repeatedly and lie far outside the other values, with their counts."""
+    if isinstance(values.dtype, pd.SparseDtype):
+        values = values.sparse.to_dense()
+    counts = {}
+    for number in PLACEHOLDER_NUMBERS:
+        is_number = (values == number).fillna(False).astype(bool)
+        others = values[~is_number & ~values.isin(PLACEHOLDER_NUMBERS) & ~_infinite(values)].dropna()
+        if is_number.sum() < MIN_PLACEHOLDER_COUNT or others.empty:
+            continue
+        low, high = float(others.min()), float(others.max())
+        if max(low - number, number - high) > high - low:
+            counts[number] = int(is_number.sum())
+    return counts
+
+
+def _are_numbers(text: pd.Series) -> bool:
+    """Check whether every text is a number. Codes with leading zeros, such as '01234', are not."""
+    if text.empty or text.str.match(r'\s*0\d').any():
+        return False
+    numbers = pd.to_numeric(text, errors='coerce').astype(float)
+    return bool(np.isfinite(numbers).all())
+
+
+def _similar_categories(text: pd.Series) -> List[List[str]]:
+    """Return groups of different texts that are equal without regard to case and spaces."""
+    groups = {}
+    for value in sorted(text.unique()):
+        groups.setdefault(' '.join(value.split()).casefold(), []).append(value)
+    return [group for group in groups.values() if len(group) > 1]
 
 
 def _as_numbers(values: pd.Series) -> pd.Series:
@@ -942,11 +978,9 @@ class DataPreprocessor(FeatureEngineeringBase):
         if not isinstance(operations, list):
             raise TypeError("operations must be a list")
 
-        valid_ops = ['strip', 'lower', 'upper', 'title',
-                     'remove_punctuation', 'remove_digits', 'remove_extra_spaces']
-        invalid_ops = [op for op in operations if op not in valid_ops]
+        invalid_ops = [op for op in operations if op not in TEXT_OPERATIONS]
         if invalid_ops:
-            raise InvalidMethodError(f"Invalid operations: {invalid_ops}", valid_ops)
+            raise InvalidMethodError(f"Invalid operations: {invalid_ops}", TEXT_OPERATIONS)
 
         shape_before = self.df.shape
 
@@ -1080,6 +1114,10 @@ class DataPreprocessor(FeatureEngineeringBase):
                 - constant_columns: Columns with single value
                 - high_cardinality_columns: Columns with >95% unique values, except decimal numbers
                 - infinite_values: Columns with inf/-inf values
+                - placeholder_values: Values that often stand for a missing one, such as
+                  -999 far from the other numbers or 'N/A', with how often they occur
+                - numbers_as_text: Text columns that only hold numbers
+                - similar_categories: Categories that differ only in case or spaces
                 - issues_found: List of detected issues
 
         Example:
@@ -1093,6 +1131,9 @@ class DataPreprocessor(FeatureEngineeringBase):
             'constant_columns': [],
             'high_cardinality_columns': [],
             'infinite_values': {},
+            'placeholder_values': {},
+            'numbers_as_text': [],
+            'similar_categories': {},
             'issues_found': []
         }
 
@@ -1148,6 +1189,27 @@ class DataPreprocessor(FeatureEngineeringBase):
             validation['issues_found'].append(
                 f"{len(validation['infinite_values'])} columns have infinite values"
             )
+
+        for col in numeric_cols:
+            found = _placeholder_numbers(self.df[col])
+            if found:
+                validation['placeholder_values'][col] = found
+        for col in get_string_columns(self.df):
+            text = pd.Series([value for value in self.df[col].dropna().astype(object) if isinstance(value, str)],
+                             dtype=object)
+            is_placeholder = text.str.strip().str.lower().isin(PLACEHOLDER_TEXT)
+            if is_placeholder.any():
+                validation['placeholder_values'][col] = text[is_placeholder].value_counts().to_dict()
+            if len(text) == self.df[col].notna().sum() and _are_numbers(text[~is_placeholder]):
+                validation['numbers_as_text'].append(col)
+            similar = _similar_categories(text[~is_placeholder])
+            if similar:
+                validation['similar_categories'][col] = similar
+        for key, issue in [('placeholder_values', "have values that may be placeholders for missing ones"),
+                           ('numbers_as_text', "hold numbers as text"),
+                           ('similar_categories', "have categories that differ only in case or spaces")]:
+            if validation[key]:
+                validation['issues_found'].append(f"{len(validation[key])} columns {issue}")
 
         if not validation['issues_found']:
             validation['issues_found'].append("No major data quality issues detected")

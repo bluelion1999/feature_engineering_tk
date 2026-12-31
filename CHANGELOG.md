@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`select` step** in `FeaturePipeline`: keeps the most useful columns by importance, correlation or variance. It chooses in training, so cross-validation stays honest.
+- **Tuning:** every step option is a parameter, such as `select__k` in `GridSearchCV` or `set_params()`.
+- **Column groups:** `'numeric'`, `'text'`, `'datetime'` or `'all'` instead of a list of columns.
+- **`clean_text` step:** the operations of `clean_string_columns()`, for new data too.
+- **Cyclical dates:** `create_datetime_features(cyclical=True)` and the `datetime` step give a sine and a cosine, so that December is next to January.
+- **More data quality checks:** `validate_data_quality()` also reports placeholders such as -999 or `N/A`, numbers stored as text, and categories that differ only in case or spaces.
 - A [roadmap](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/roadmap.md) for 3.3 to 4.0.
 
 - `InfiniteValuesError`, which names the column. It is also a `ValueError` and a `ValidationError`, so existing code still catches it.

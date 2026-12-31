@@ -79,6 +79,7 @@ Accept `show: bool = True` and return the `Figure`, or `None` if there is nothin
 | Transforms | `{col}_log`, `{col}_sqrt` |
 | Bins | `{col}_binned` |
 | Dates | `{col}_year`, `{col}_month`, ... |
+| Cyclical dates | `{col}_month_sin`, `{col}_month_cos`, ... |
 | Aggregations | `{agg_col}_{group_by}_{func}` |
 | Ratios | `{numerator}_to_{denominator}_ratio` |
 | Flags | `{col}_flag` |

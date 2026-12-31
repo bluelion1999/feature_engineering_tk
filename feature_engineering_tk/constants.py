@@ -47,9 +47,12 @@ LOW_UNIQUE_RATIO = 0.05  # Whole-number targets below this share of distinct val
 MODERATE_IMBALANCE_RATIO = 1.5
 SEVERE_IMBALANCE_RATIO = 3
 
+TEXT_OPERATIONS = ['strip', 'lower', 'upper', 'title', 'remove_punctuation', 'remove_digits', 'remove_extra_spaces']
+
 # Feature selection
 FEATURES_TO_KEEP = 10
 HIGH_CORRELATION = 0.7
+SELECTION_METHODS = ['variance', 'correlation', 'importance']
 
 # Data quality
 ID_MIN_DISTINCT = 20  # A text column with more distinct values than this, and with more than...
@@ -62,6 +65,10 @@ HIGH_VIF = 10
 LEAKAGE_CORRELATION = 0.99  # Pearson or Spearman, for numeric targets
 LEAKAGE_EFFECT_SIZE = 0.8  # Eta-squared or Cramer's V, for classes
 LEAKAGE_PVALUE = 1e-10
+
+PLACEHOLDER_NUMBERS = [-999, -9999, -99999, 999, 9999, 99999]  # Often typed in for a missing number
+PLACEHOLDER_TEXT = ['', '?', '-', '--', 'n/a', '#n/a', 'na', 'nan', 'null', 'none', 'missing']  # In lowercase
+MIN_PLACEHOLDER_COUNT = 2  # A number that occurs once could be real
 
 # Suggestions
 NONLINEAR_IMPROVEMENT = 1.2  # A squared term must explain 20% more variance than a line

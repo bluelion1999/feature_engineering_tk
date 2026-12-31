@@ -10,7 +10,7 @@ from ._encoders import (
     ObjectOrdinalEncoder, TextLabelEncoder, TextOneHotEncoder,
     _as_number, _as_objects, _as_text, _holds_numbers
 )
-from ._operations import DATETIME_PARTS, SCALERS, aggregation_name, log_offset
+from ._operations import DATETIME_PARTS, SCALERS, aggregation_name, datetime_features, log_offset
 from .base import FeatureEngineeringBase
 from .constants import BINNING_STRATEGIES, HIGH_CARDINALITY_COUNT, POLYNOMIAL_DEGREE, RATIO_EPSILON
 from .utils import (
@@ -617,7 +617,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         return self._finish(df_result, inplace)
 
     def create_datetime_features(self, column: str, features: Optional[List[str]] = None,
-                                  inplace: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
+                                  inplace: bool = False, cyclical: bool = False) -> Union[pd.DataFrame, 'FeatureEngineer']:
         """
         Extract datetime features from a datetime column.
 
@@ -625,6 +625,8 @@ class FeatureEngineer(FeatureEngineeringBase):
             column: Column name containing datetime data
             features: List of features to extract (default: common features)
             inplace: If True, modifies internal dataframe. Default False.
+            cyclical: If True, parts that repeat, such as the month, become a sine
+                and a cosine column, so that December is next to January
 
         Returns:
             DataFrame with extracted datetime features
@@ -657,8 +659,8 @@ class FeatureEngineer(FeatureEngineeringBase):
                 raise ValidationError(f"Could not convert column '{column}' to datetime: {e}") from e
             logger.info(f"Converted column '{column}' to datetime")
 
-        for feature in features:
-            df_result[f"{column}_{feature}"] = DATETIME_PARTS[feature](df_result[column])
+        for name, values in datetime_features(df_result[column], column, features, cyclical).items():
+            df_result[name] = values
 
         logger.info(f"Created {len(features)} datetime features from column '{column}'")
 

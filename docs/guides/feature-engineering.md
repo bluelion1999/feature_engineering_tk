@@ -56,9 +56,12 @@ engineer.create_polynomial_features(['age', 'revenue'], degree=2)
 engineer.create_binning('age', bins=4, strategy='quantile')
 engineer.create_binning('salary', bins=[0, 50_000, 100_000, np.inf], labels=['low', 'medium', 'high'])
 engineer.create_datetime_features('date', features=['month', 'dayofweek', 'is_weekend'])
+engineer.create_datetime_features('date', features=['month'], cyclical=True)  # date_month_sin, date_month_cos
 engineer.create_aggregations(group_by='city', agg_column='salary', agg_funcs=['mean', 'std'])
 engineer.create_flag_features('age', condition=lambda age: age >= 65, flag_name='is_senior')
 ```
+
+`cyclical=True` places parts that repeat on a circle, so that December is next to January. This helps linear models and models based on distance. Tree models usually do as well with plain numbers.
 
 Bin edges you list yourself include the upper edge of each bin but not the lower one. Values outside the edges become missing, with a warning.
 

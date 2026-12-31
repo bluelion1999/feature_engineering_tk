@@ -10,8 +10,9 @@ A module only imports from layers below its own.
 
 | Layer | Modules |
 |---|---|
-| 6 | `pipeline`, `target_analyzer/__init__` |
-| 5 | `_pipeline_steps`, `preprocessing`, `target_analyzer/core`, `target_analyzer/quality` |
+| 7 | `pipeline` |
+| 6 | `_pipeline_steps`, `target_analyzer/__init__` |
+| 5 | `preprocessing`, `target_analyzer/core`, `target_analyzer/quality` |
 | 4 | `data_analysis`, `feature_engineering`, `feature_selection`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
 | 3 | `_operations`, `base`, `statistical_utils`, `target_analyzer/reporting`, `target_analyzer/visualization` |
 | 2 | `utils` |
@@ -25,6 +26,8 @@ Almost every module uses `base`, `constants`, `exceptions` and `utils`, so their
 graph TD
     _pipeline_steps --> _operations
     _pipeline_steps --> feature_engineering
+    _pipeline_steps --> feature_selection
+    _pipeline_steps --> preprocessing
     data_analysis --> _operations
     feature_engineering --> _encoders
     feature_engineering --> _operations
@@ -46,9 +49,9 @@ Look here before writing a helper.
 | `require_list()` | `utils` | `_pipeline_steps`, `feature_engineering`, `preprocessing` |
 | `effect_size_name()` | `utils` | `statistical_utils`, `target_analyzer/statistical` |
 | `validate_columns()` | `utils` | `data_analysis`, `feature_engineering`, `preprocessing`, `target_analyzer/statistical`, `target_analyzer/visualization` |
-| `get_numeric_columns()` | `utils` | `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
+| `get_numeric_columns()` | `utils` | `_pipeline_steps`, `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
 | `validate_numeric_columns()` | `utils` | `data_analysis`, `feature_engineering`, `preprocessing` |
-| `get_string_columns()` | `utils` | `data_analysis`, `preprocessing` |
+| `get_string_columns()` | `utils` | `_pipeline_steps`, `data_analysis`, `preprocessing` |
 | `get_feature_columns()` | `utils` | `feature_selection`, `target_analyzer/quality`, `target_analyzer/statistical`, `target_analyzer/suggestions` |
 | `encode_categories()` | `utils` | `feature_selection`, `target_analyzer/statistical` |
 | `to_json_types()` | `utils` | `preprocessing`, `target_analyzer/reporting` |

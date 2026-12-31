@@ -231,6 +231,20 @@ def to_floats(data: Union[pd.Series, pd.DataFrame]) -> Union[pd.Series, pd.DataF
     return data.astype(float)
 
 
+def to_nanoseconds(values: pd.Series) -> np.ndarray:
+    """
+    Return known dates or durations as whole numbers of nanoseconds, whatever unit they are stored in.
+
+    Dates without a time zone are treated as UTC.
+    """
+    if getattr(values.dtype, 'kind', 'O') not in 'mM' or is_extension(values):
+        values = values.astype(object)
+    if is_duration(values) or value_kind(values) in ('timedelta64', 'timedelta'):
+        return pd.to_timedelta(values).to_numpy().astype('timedelta64[ns]').astype('int64')
+    dates = pd.DatetimeIndex(pd.to_datetime(values, utc=True)).tz_localize(None)
+    return dates.to_numpy().astype('datetime64[ns]').astype('int64')
+
+
 def require_floats(values: pd.Series) -> pd.Series:
     """Return a column as floats, with missing values as NaN. Raise DataTypeError if it doesn't hold numbers."""
     column, dtype = values.name, values.dtype

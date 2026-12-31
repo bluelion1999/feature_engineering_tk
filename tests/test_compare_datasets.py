@@ -104,6 +104,18 @@ def test_same_values_stored_differently_are_not_a_change():
     assert (compare_datasets(old, new).to_frame()['verdict'] == 'stable').all()
 
 
+@pytest.mark.parametrize('zone', [None, 'UTC'])
+@pytest.mark.parametrize('units', [('ns', 'us'), ('s', 'ns')])
+def test_dates_stored_in_other_units_are_not_a_change(units, zone):
+    dates, hours = pd.Series(pd.date_range('2024-01-01', periods=100)), pd.Series(pd.to_timedelta(range(100), unit='h'))
+    old, new = (pd.DataFrame({'d': dates.astype(f'datetime64[{unit}]').dt.tz_localize(zone),
+                              'h': hours.astype(f'timedelta64[{unit}]')}) for unit in units)
+    if new['h'].dtype.kind != old['h'].dtype.kind:  # pandas 1.5 turns other units into numbers
+        old, new = old[['d']], new[['d']]
+    result = compare_datasets(old, new).to_frame()
+    assert (result['effect_size'] == 0).all() and (result['verdict'] == 'stable').all()
+
+
 def test_identifiers_cannot_be_judged():
     old, new = pd.DataFrame({'id': [f'a{i}' for i in range(200)]}), pd.DataFrame({'id': [f'b{i}' for i in range(200)]})
     result = compare_datasets(old, new)

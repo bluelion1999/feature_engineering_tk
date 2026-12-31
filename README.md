@@ -20,6 +20,7 @@ pip install feature-engineering-tk
 | `FeatureEngineer` | Encode, scale and create features, and save fitted encoders and scalers |
 | `FeatureSelector` | Choose features by correlation, statistical test or importance |
 | `FeaturePipeline` | Learn steps from training data and apply them to new data, in scikit-learn pipelines too |
+| `compare_datasets()`, `find_overlap()` | Find columns that changed in new data, and test rows that are also in the training data |
 
 ## Quick start
 

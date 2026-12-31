@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from ._columns import countable, is_numeric, to_floats, value_kind
+from ._columns import countable, is_numeric, to_floats, to_nanoseconds, value_kind
 from .constants import (
     ALPHA,
     MAX_COUNTED_VALUES,
@@ -39,9 +39,9 @@ def _comparable(values: pd.Series) -> Tuple[str, pd.Series]:
     if kind == 'period':
         values, kind = pd.Series(pd.PeriodIndex(values).to_timestamp()), 'datetime64'
     if kind in DATE_KINDS:  # without a time zone means UTC
-        return 'dates', to_floats(pd.to_datetime(values.astype(object), utc=True).astype('int64'))
+        return 'dates', pd.Series(to_nanoseconds(values), dtype=float)
     if kind in DURATION_KINDS:
-        return 'durations', to_floats(pd.to_timedelta(values.astype(object)).astype('int64'))
+        return 'durations', pd.Series(to_nanoseconds(values), dtype=float)
     return 'categories', countable(values).astype(object)
 
 

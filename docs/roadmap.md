@@ -2,59 +2,18 @@
 
 The aim: the safe route from exploring a DataFrame to features for a model. Analysis suggests steps, the steps are leak-safe, and the statistics are checked by simulation.
 
-This is what is planned after 3.3, in order. Plans can change, and nothing here has a date. What has shipped is in the [changelog](../CHANGELOG.md).
+This is what is planned after 3.4, in order. Plans can change, and nothing here has a date. What has shipped is in the [changelog](../CHANGELOG.md).
 
 | Version | Theme | Breaks existing code |
 |---|---|---|
-| [3.4](#34-trustworthy-comparisons) | Trust results on new data and between groups | No |
 | [3.5](#35-from-analysis-to-features) | Turn analysis into features | No, but it warns about 4.0 |
 | [4.0](#40-cleaner-defaults) | Fix defaults that surprise people | Yes |
 
-Each version has a **core**, which must be finished before it ships, and **extras**, which move to the next version if they aren't ready. Size compares the work: S is one method or option, M touches several parts, and L is a new area. Bug fixes don't wait: they go into patch releases such as 3.3.1.
+Each version has a **core**, which must be finished before it ships, and **extras**, which move to the next version if they aren't ready. Size compares the work: S is one method or option, M touches several parts, and L is a new area. Bug fixes don't wait: they go into patch releases such as 3.4.1.
 
 The structural changes and their reasons are in the [architecture design](superpowers/specs/2026-12-31-architecture-direction-design.md).
 
 The code below shows the intended use. None of it works yet, and names can change.
-
-## Why these first
-
-Measured with `python -m benchmarks.roadmap_evidence`, on made-up data where the right answer is known:
-
-| Problem | Result | Planned |
-|---|---|---|
-| Forest importance | Ranks noise above a real yes/no feature in 20 of 20 runs. Permutation importance does in 2 | Permutation importance, 3.4 |
-| Target encoding with several rows per customer | 100% accuracy in training, 50% for new customers | Groups, 3.4 |
-| Significance in 500,000 rows | A shift of 0.01 standard deviations has p = 0.00000003 | Effect sizes for changes, 3.4 |
-
-## 3.4: trustworthy comparisons
-
-```python
-changes = compare_datasets(train, new)  # column, test, effect size, corrected p-value, verdict
-TargetAnalyzer(df, 'plan').compare_groups('income')  # which plans differ, and by how much
-FeatureSelector(df, 'churned').select_by_permutation(k=10)
-pipeline.fit_transform(X, y, groups=df['customer_id'])
-```
-
-| Core | What it does | Size |
-|---|---|---|
-| `compare_datasets()` | Finds columns that changed: values, missing share, new categories. The verdict uses the size of the change, not only the p-value | L |
-| Which groups differ | Follow-up tests after ANOVA (Tukey), Welch's ANOVA (Games-Howell) and Kruskal-Wallis (Dunn). Today you only learn that some group differs | M |
-| Permutation importance | Measured on held-out rows, so columns with many values get no advantage | M |
-| Groups in `target_encode` | Rows of one customer or patient stay in the same fold | M |
-
-| Extras | What it does | Size |
-|---|---|---|
-| Selection stability | How often a feature is chosen when the data is resampled | M |
-| Intervals for effect sizes | For Cohen's d, eta squared and Cramér's V | M |
-| Detectable effect | The smallest difference your number of rows could find, so "not significant" isn't read as "no effect" | S |
-| Patterns in missing values | Whether values are missing more often for some groups or target values | S |
-| Overlap check | Rows or customers that are in both training and test data | S |
-
-New analyses return result objects with `to_frame()` and `to_dict()` instead of plain dictionaries. Existing methods keep their output.
-
-**Main risk:** more tests mean more ways to be wrong. No test ships without a simulation in `tests/test_calibration.py`.
-
-**Done when** each new test keeps its error rate in simulations, and `compare_datasets()` doesn't raise an alarm for the tiny shift in the table above.
 
 ## 3.5: from analysis to features
 

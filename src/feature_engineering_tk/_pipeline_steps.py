@@ -16,7 +16,7 @@ from typing import Any, Dict, List, NamedTuple, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
 
-from ._columns import is_category, is_date, is_numeric, require_floats
+from ._columns import is_date, is_numeric, require_floats
 from ._operations import (
     DATETIME_PARTS,
     aggregation_name,
@@ -53,6 +53,7 @@ from .preprocessing import DataPreprocessor
 from .transformers import (
     COLUMN_GROUPS,
     Changes,
+    Impute,
     Log,
     Operation,
     Scale,
@@ -160,66 +161,6 @@ class Step:
     def _run(self, X: pd.DataFrame) -> pd.DataFrame:
         """Return new data changed."""
         return apply_changes(self.apply(X), X)
-
-
-class Impute(Step):
-    STRATEGIES = ['mean', 'median', 'mode', 'fill_value']
-
-    def __init__(self, columns: List[str], strategy: str = 'median', fill_value: Any = None):
-        super().__init__(columns)
-        check_choice(strategy, self.STRATEGIES, InvalidStrategyError)
-        if strategy == 'fill_value' and pd.isna(fill_value):
-            raise ValidationError("strategy='fill_value' needs a fill_value")
-        self.strategy, self.fill_value = strategy, fill_value
-
-    def fit(self, X):
-        self.values, self.dtypes = {}, {}
-        for column in self.columns:
-            numeric = is_numeric(X[column])
-            if self.strategy == 'fill_value':
-                value = self.fill_value
-                if numeric and not isinstance(value, Number):
-                    raise ValidationError(f"fill_value {value!r} is not a number, but column '{column}' is numeric")
-            elif self.strategy == 'mode':
-                require_values(X, column)
-                value = X[column].mode().iloc[0]
-            else:
-                value = getattr(known_floats(X, column), self.strategy)()
-                numeric = True
-            self.values[column] = value
-            self.dtypes[column] = float if numeric else self._filled_dtype(X[column], value)
-
-    def apply(self, X):
-        replaced = {}
-        for column, value in self.values.items():
-            if self.dtypes[column] is float:
-                replaced[column] = require_floats(X[column]).fillna(float(value))
-            elif X[column].isna().all():
-                # An all-missing column has lost its training dtype
-                replaced[column] = pd.Series([value] * len(X), index=X.index, dtype=self.dtypes[column])
-            else:
-                replaced[column] = self._fill(X[column], value)
-        return Changes(replaced=replaced)
-
-    @classmethod
-    def _filled_dtype(cls, values: pd.Series, value: Any) -> Any:
-        filled = cls._fill(values, value)
-        if is_category(filled) and value not in filled.cat.categories:
-            filled = filled.cat.add_categories([value])  # nothing was missing in training
-        return filled.dtype
-
-    @staticmethod
-    def _fill(values: pd.Series, value: Any) -> pd.Series:
-        missing = values.isna()
-        if not missing.any():
-            return values
-        if is_numeric(values) and not isinstance(value, (Number, np.bool_)):
-            raise DataTypeError(values.name, 'the same type as in training', str(values.dtype))
-        if is_category(values) and value not in values.cat.categories:
-            values = values.cat.add_categories([value])
-        values = values.copy()
-        values[missing] = value
-        return values
 
 
 class IndicateMissing(Step):

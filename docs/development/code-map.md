@@ -38,6 +38,7 @@ graph TD
     pipeline --> transformers
     preprocessing --> _operations
     preprocessing --> data_analysis
+    preprocessing --> transformers
     target_analyzer --> data_analysis
     target_analyzer --> statistical_utils
     transformers --> _operations
@@ -49,22 +50,26 @@ Look here before writing a helper.
 
 | Function | Defined in | Used by |
 |---|---|---|
-| `is_numeric()` | `_columns` | `_pipeline_steps`, `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/core`, `target_analyzer/statistical`, `target_analyzer/visualization`, `utils` |
-| `is_integer()` | `_columns` | `data_analysis`, `feature_engineering`, `preprocessing` |
+| `is_numeric()` | `_columns` | `_pipeline_steps`, `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/core`, `target_analyzer/statistical`, `target_analyzer/visualization`, `transformers`, `utils` |
+| `is_integer()` | `_columns` | `data_analysis`, `feature_engineering`, `preprocessing`, `transformers` |
+| `is_float()` | `_columns` | `preprocessing`, `transformers` |
 | `is_complex()` | `_columns` | `data_analysis`, `target_analyzer/statistical` |
 | `is_boolean()` | `_columns` | `data_analysis`, `feature_engineering`, `preprocessing` |
 | `is_date()` | `_columns` | `_pipeline_steps`, `data_analysis`, `feature_engineering`, `target_analyzer/statistical`, `transformers` |
-| `is_object()` | `_columns` | `preprocessing`, `target_analyzer/visualization` |
-| `is_category()` | `_columns` | `_pipeline_steps`, `data_analysis`, `preprocessing`, `utils` |
+| `is_object()` | `_columns` | `preprocessing`, `target_analyzer/visualization`, `transformers` |
+| `is_category()` | `_columns` | `data_analysis`, `preprocessing`, `transformers`, `utils` |
 | `is_extension()` | `_columns` | `feature_engineering`, `preprocessing`, `target_analyzer/visualization` |
 | `value_kind()` | `_columns` | `_encoders`, `data_analysis`, `preprocessing`, `target_analyzer/visualization` |
 | `countable()` | `_columns` | `data_analysis`, `preprocessing`, `target_analyzer/quality`, `target_analyzer/statistical`, `target_analyzer/suggestions`, `utils` |
 | `is_infinite()` | `_columns` | `_operations`, `data_analysis`, `preprocessing`, `target_analyzer/statistical`, `utils` |
 | `without_infinite()` | `_columns` | `data_analysis`, `target_analyzer/visualization` |
+| `holds_text()` | `_columns` | `preprocessing`, `transformers` |
+| `to_dense()` | `_columns` | `preprocessing`, `transformers` |
 | `to_floats()` | `_columns` | `_operations`, `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/statistical`, `target_analyzer/suggestions`, `target_analyzer/visualization` |
 | `require_floats()` | `_columns` | `_pipeline_steps`, `feature_engineering`, `transformers` |
+| `with_fractions()` | `_columns` | `preprocessing`, `transformers` |
 | `require_finite()` | `utils` | `feature_engineering`, `feature_selection`, `transformers` |
-| `require_single_values()` | `utils` | `_pipeline_steps`, `feature_engineering`, `preprocessing` |
+| `require_single_values()` | `utils` | `_pipeline_steps`, `feature_engineering`, `transformers` |
 | `require_list()` | `utils` | `feature_engineering`, `preprocessing`, `transformers` |
 | `effect_size_name()` | `utils` | `statistical_utils`, `target_analyzer/statistical` |
 | `validate_columns()` | `utils` | `data_analysis`, `feature_engineering`, `preprocessing`, `target_analyzer/statistical`, `target_analyzer/visualization` |

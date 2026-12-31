@@ -13,6 +13,7 @@ import pandas as pd
 from ._columns import (
     countable,
     has_decimals,
+    holds_text,
     is_boolean,
     is_category,
     is_extension,
@@ -48,11 +49,11 @@ from .exceptions import (
     InvalidStrategyError,
     ValidationError,
 )
+from .transformers import compute_fill_value, fill_missing, is_number
 from .utils import (
     get_numeric_columns,
     get_string_columns,
     require_list,
-    require_single_values,
     to_json_types,
     validate_columns,
     validate_numeric_columns,
@@ -70,16 +71,6 @@ def _text_columns(df: pd.DataFrame, columns: List[str]) -> List[str]:
     if not found:
         logger.warning("No valid string columns to process")
     return found
-
-
-def _fill_numbers(df: pd.DataFrame, fill_values: pd.Series) -> None:
-    """Fill missing numbers in df, one value per column."""
-    for col, value in fill_values.items():
-        if not df[col].isna().any() or pd.isna(value):
-            continue
-        if is_integer(df[col]) and value % 1 != 0:
-            df[col] = with_fractions(df[col])
-        df[col] = df[col].fillna(value)
 
 
 def _interpolate(values: pd.Series, method: str) -> pd.Series:
@@ -348,45 +339,10 @@ class DataPreprocessor(FeatureEngineeringBase):
             elif rows_removed > 0:
                 logger.info(f"Dropped {rows_removed} rows with missing values ({rows_removed/rows_before*100:.1f}%)")
 
-        elif strategy == 'fill_value':
-            if fill_value is None:
+        elif strategy in ('fill_value', 'mean', 'median', 'mode'):
+            if strategy == 'fill_value' and fill_value is None:
                 raise ValueError("fill_value must be provided when using 'fill_value' strategy")
-            for col in columns:
-                if not is_category(df_result[col]) or not df_result[col].isna().any():
-                    continue
-                value = fill_value
-                if isinstance(fill_value, (dict, pd.Series)):  # one value per column
-                    if col not in fill_value:
-                        continue
-                    value = fill_value[col]
-                if value not in df_result[col].cat.categories:
-                    df_result[col] = df_result[col].cat.add_categories([value])
-            df_result[columns] = df_result[columns].fillna(fill_value)
-
-        elif strategy == 'mean':
-            numeric_cols = get_numeric_columns(df_result, columns)
-            if len(numeric_cols) == 0:
-                logger.warning("No numeric columns found for mean strategy")
-            else:
-                means = df_result[numeric_cols].mean()  # Pre-compute once
-                _fill_numbers(df_result, means)
-
-        elif strategy == 'median':
-            numeric_cols = get_numeric_columns(df_result, columns)
-            if len(numeric_cols) == 0:
-                logger.warning("No numeric columns found for median strategy")
-            else:
-                medians = df_result[numeric_cols].median()  # Pre-compute once
-                _fill_numbers(df_result, medians)
-
-        elif strategy == 'mode':
-            for col in columns:
-                require_single_values(df_result[col], col)
-                mode_val = df_result[col].mode()
-                if len(mode_val) > 0:
-                    if len(mode_val) > 1:
-                        logger.warning(f"Column '{col}' has {len(mode_val)} modes. Using first mode: {mode_val[0]}")
-                    df_result[col] = df_result[col].fillna(mode_val[0])
+            df_result = self._fill(columns, strategy, fill_value)
 
         elif strategy == 'forward_fill':
             # Fixed: Use ffill() instead of deprecated fillna(method='ffill')
@@ -406,6 +362,35 @@ class DataPreprocessor(FeatureEngineeringBase):
 
         return self._finish_and_log(df_result, inplace, shape_before, 'handle_missing_values',
                                     {'strategy': strategy, 'columns': columns, 'fill_value': fill_value, 'method': method})
+
+    def _fill(self, columns: List[str], strategy: str, value: Any) -> pd.DataFrame:
+        """Return the data with missing values replaced by one value per column. Other columns keep their type."""
+        if strategy in ('mean', 'median'):
+            columns = get_numeric_columns(self.df, columns)
+            if not columns:
+                logger.warning(f"No numeric columns found for {strategy} strategy")
+        by_column = isinstance(value, (dict, pd.Series))
+        if by_column:
+            columns = [column for column in columns if column in value]
+
+        df_result = self.df.copy()
+        for column in columns:
+            values = df_result[column]
+            if not values.isna().any():
+                continue
+            if strategy == 'fill_value':
+                chosen = value[column] if by_column else value
+                if is_number(chosen) != is_numeric(values) and (holds_text(values) or is_numeric(values)):
+                    logger.warning(f"Column '{column}' now mixes types, because its type is {values.dtype} and its "
+                                   f"missing values became {chosen!r}")
+                    values = values.astype(object)
+            elif values.isna().all():
+                logger.warning(f"Column '{column}' has no values, so its missing values can't be filled")
+                continue
+            else:
+                chosen = compute_fill_value(values, column, strategy)
+            df_result[column] = fill_missing(values, chosen)
+        return df_result
 
     def remove_duplicates(self, subset: Optional[List[str]] = None,
                           keep: str = 'first',

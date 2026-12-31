@@ -10,7 +10,7 @@ API_PATH = Path(__file__).parent / 'api.md'
 
 CLASSES = [toolkit.DataAnalyzer, toolkit.TargetAnalyzer, toolkit.DataPreprocessor,
            toolkit.FeatureEngineer, toolkit.FeatureSelector, toolkit.FeaturePipeline, transformers.Scale,
-           transformers.Log, transformers.Sqrt]
+           transformers.Log, transformers.Sqrt, transformers.Impute]
 FUNCTIONS = [toolkit.quick_analysis, toolkit.select_features_auto]
 
 HEADER = """# API reference

@@ -172,6 +172,17 @@ Create it with `Sqrt(columns)`.
 - **`transform(X)`**: Apply what was learned to data.
 - **`get_feature_names_out(input_features=None)`**: Get the names of the columns that transform returns.
 
+## Impute
+
+Fill missing values.
+
+Create it with `Impute(columns, strategy='median', fill_value=None)`.
+
+- **`fit(X, y=None)`**: Learn from training data.
+- **`fit_transform(X, y=None)`**: Learn from training data and return it transformed.
+- **`transform(X)`**: Apply what was learned to data.
+- **`get_feature_names_out(input_features=None)`**: Get the names of the columns that transform returns.
+
 ## Functions
 
 - **`quick_analysis(df)`**: Perform a quick comprehensive analysis of a dataframe.

@@ -125,7 +125,7 @@ Only load files you trust, and load them with the same package versions that sav
 
 ## One operation on its own
 
-`Scale`, `Log` and `Sqrt` are also scikit-learn transformers. Use them directly if you don't need a whole `FeaturePipeline`:
+`Impute`, `Scale`, `Log` and `Sqrt` are also scikit-learn transformers. Use them directly if you don't need a whole `FeaturePipeline`:
 
 ```python
 from sklearn.linear_model import LogisticRegression

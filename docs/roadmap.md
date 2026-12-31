@@ -36,7 +36,6 @@ Measured with `python -m benchmarks.roadmap_evidence`, on made-up data where the
 
 | Foundation | What it does | Size |
 |---|---|---|
-| Project settings | One `pyproject.toml`, a `src` folder, `ruff` and `mypy`. CI tests the oldest libraries and Python 3.13 | S |
 | Column module | One place that handles missing, infinite, nullable and pyarrow values | M |
 | Steps as scikit-learn transformers | One class per operation, used by the pipeline, `FeatureEngineer` and `DataPreprocessor` | L |
 

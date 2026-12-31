@@ -13,18 +13,19 @@ toolkit classes, including regression tests for pandas dtype-fragility bugs:
 - ``get_string_columns()`` silently dropping Categorical-dtype columns.
 """
 
-import pytest
 import pandas as pd
+import pytest
+
+from feature_engineering_tk.exceptions import ColumnNotFoundError
 from feature_engineering_tk.utils import (
     _is_string_like_dtype,
+    get_feature_columns,
+    get_numeric_columns,
+    get_string_columns,
     validate_and_copy_dataframe,
     validate_columns,
-    get_numeric_columns,
     validate_numeric_columns,
-    get_string_columns,
-    get_feature_columns,
 )
-from feature_engineering_tk.exceptions import ColumnNotFoundError
 
 
 class TestIsStringLikeDtype:

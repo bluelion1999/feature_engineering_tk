@@ -1,6 +1,7 @@
 """Regression tests for the bugs found in the review before 3.2.1."""
 
 import matplotlib
+
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
@@ -9,9 +10,16 @@ import pytest
 from scipy import stats
 
 from feature_engineering_tk import (
-    DataAnalyzer, DataPreprocessor, FeatureEngineer, FeaturePipeline, FeatureSelector, TargetAnalyzer,
-    quick_analysis, select_features_auto, statistical_utils as su
+    DataAnalyzer,
+    DataPreprocessor,
+    FeatureEngineer,
+    FeaturePipeline,
+    FeatureSelector,
+    TargetAnalyzer,
+    quick_analysis,
+    select_features_auto,
 )
+from feature_engineering_tk import statistical_utils as su
 from feature_engineering_tk.exceptions import ValidationError
 from feature_engineering_tk.utils import without_infinite
 

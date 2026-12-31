@@ -7,11 +7,13 @@ Tests focus on critical bug fixes and new features:
 - Input validation
 """
 
-import pytest
-import pandas as pd
-import numpy as np
 import tempfile
 from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
 from feature_engineering_tk import FeatureEngineer
 
 

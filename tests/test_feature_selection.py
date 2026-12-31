@@ -14,9 +14,9 @@ bugs found during a dedicated audit of this previously-untested file:
   unrecognized score_func string instead of raising InvalidMethodError
 """
 
-import pytest
-import pandas as pd
 import numpy as np
+import pandas as pd
+import pytest
 
 from feature_engineering_tk import FeatureSelector, select_features_auto
 from feature_engineering_tk.exceptions import ColumnNotFoundError, DataTypeError, InvalidMethodError

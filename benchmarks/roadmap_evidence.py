@@ -8,11 +8,11 @@ import logging
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.model_selection import KFold, cross_val_score
-from scipy import stats
 
 from feature_engineering_tk import FeaturePipeline
 

@@ -16,8 +16,9 @@ NameError. Since it had no real callers to preserve compatibility for, it
 was deleted outright rather than fixed in place.
 """
 
-import pytest
 import pandas as pd
+import pytest
+
 from feature_engineering_tk.base import FeatureEngineeringBase
 
 

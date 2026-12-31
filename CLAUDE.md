@@ -24,6 +24,7 @@ This file holds what every session needs. Read the linked page before working in
 ```bash
 pip install -e ".[dev]"
 pytest tests/                                  # everything
+ruff check .                                   # style and unused code, --fix sorts imports
 pytest tests/test_preprocessing.py -k outlier  # part of it
 python docs/generate_api.py                    # after changing a public method or docstring
 python docs/generate_code_map.py               # after adding a module or a shared function
@@ -48,7 +49,7 @@ python docs/generate_code_map.py               # after adding a module or a shar
 - Add an entry under `[Unreleased]` in `CHANGELOG.md`.
 - Update the guide in `docs/guides/` if users would notice. Its examples are run by the tests.
 - Keep testing and development details out of `README.md`.
-- Don't bump the version, tag or publish unless asked. The version appears in five places, listed in CONTRIBUTING section 5.2.
+- Don't bump the version, tag or publish unless asked. CONTRIBUTING section 5.2 says where the version is.
 
 ## Easy to get wrong
 

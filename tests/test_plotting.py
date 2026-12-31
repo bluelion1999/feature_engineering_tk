@@ -4,11 +4,13 @@ Tests for plotting functionality.
 Tests that plotting methods return figure objects and handle edge cases.
 """
 
-import pytest
-import pandas as pd
 import matplotlib
+import pandas as pd
+import pytest
+
 matplotlib.use('Agg')  # Use non-interactive backend for testing
 import matplotlib.pyplot as plt
+
 from feature_engineering_tk import DataAnalyzer
 
 

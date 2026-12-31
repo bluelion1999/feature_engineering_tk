@@ -1,33 +1,33 @@
-import pandas as pd
-import numpy as np
 import logging
-import joblib
 from itertools import combinations
 from pathlib import Path
-from typing import List, Optional, Dict, Union, Any
+from typing import Any, Dict, List, Optional, Union
+
+import joblib
+import numpy as np
+import pandas as pd
 
 from ._encoders import (
-    ObjectOrdinalEncoder, TextLabelEncoder, TextOneHotEncoder,
-    _as_number, _as_objects, _as_text, _holds_numbers
+    ObjectOrdinalEncoder,
+    TextLabelEncoder,
+    TextOneHotEncoder,
+    _as_number,
+    _as_objects,
+    _as_text,
+    _holds_numbers,
 )
 from ._operations import DATETIME_PARTS, SCALERS, aggregation_name, datetime_features, log_offset
 from .base import FeatureEngineeringBase
 from .constants import BINNING_STRATEGIES, HIGH_CARDINALITY_COUNT, POLYNOMIAL_DEGREE, RATIO_EPSILON
-from .utils import (
-    require_finite,
-    require_list,
-    require_single_values,
-    validate_columns,
-    validate_numeric_columns
-)
 from .exceptions import (
+    ConstantColumnError,
     DataTypeError,
-    ValidationError,
+    EmptyDataFrameError,
     InvalidMethodError,
     TransformerNotFittedError,
-    EmptyDataFrameError,
-    ConstantColumnError,
+    ValidationError,
 )
+from .utils import require_finite, require_list, require_single_values, validate_columns, validate_numeric_columns
 
 # Configure logging
 logger = logging.getLogger(__name__)

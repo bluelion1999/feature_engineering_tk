@@ -4,9 +4,10 @@ Tests for data_analysis module.
 Tests focus on division by zero fix in z-score outlier detection.
 """
 
-import pytest
-import pandas as pd
 import numpy as np
+import pandas as pd
+import pytest
+
 from feature_engineering_tk import DataAnalyzer
 
 

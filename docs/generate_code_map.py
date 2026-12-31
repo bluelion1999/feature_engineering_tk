@@ -4,7 +4,7 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
-PACKAGE = ROOT / 'feature_engineering_tk'
+PACKAGE = ROOT / 'src' / 'feature_engineering_tk'
 MAP_PATH = ROOT / 'docs' / 'development' / 'code-map.md'
 SHARED = ['utils', '_operations', 'statistical_utils']  # Where functions for several modules belong
 

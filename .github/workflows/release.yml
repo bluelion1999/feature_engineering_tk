@@ -27,27 +27,8 @@ jobs:
           echo "version=$TAG" >> "$GITHUB_OUTPUT"
           echo "Tag version: $TAG"
 
-      - name: Confirm all 5 file locations match the tag
-        shell: bash
-        run: |
-          set -euo pipefail
-          TAG="${{ steps.extract.outputs.version }}"
-
-          PYPROJECT=$(grep -m1 '^version = ' pyproject.toml | sed -E 's/version = "(.*)"/\1/')
-          SETUPPY=$(grep -m1 "version='" setup.py | sed -E "s/.*version='([^']*)'.*/\1/")
-          INIT=$(grep -m1 '__version__' feature_engineering_tk/__init__.py | sed -E "s/.*'([^']*)'.*/\1/")
-          README=$(grep -m1 '^# Feature Engineering Toolkit v' README.md | sed -E 's/.*v([0-9][^ ]*)/\1/')
-          # Skip the [Unreleased] section (see CONTRIBUTING.md 5.3) and take
-          # the first dated release heading.
-          CHANGELOG=$(grep -m1 '^## \[[0-9]' CHANGELOG.md | sed -E 's/^## \[([^]]*)\].*/\1/')
-
-          for v in "$PYPROJECT" "$SETUPPY" "$INIT" "$README" "$CHANGELOG"; do
-            if [ "$v" != "$TAG" ]; then
-              echo "::error::Tag is v$TAG but found version $v. Run the release-manager checklist before tagging."
-              exit 1
-            fi
-          done
-          echo "Tag v$TAG matches pyproject.toml, setup.py, __init__.py, README.md, and CHANGELOG.md"
+      - name: Confirm that the package and changelog match the tag
+        run: bash .github/check_version.sh "${{ steps.extract.outputs.version }}"
 
   test:
     name: Full test suite

@@ -4,11 +4,12 @@ Reporting mixin for TargetAnalyzer.
 Contains report generation and export methods.
 """
 
-import pandas as pd
 import json
 import logging
 from html import escape
-from typing import Dict, Any
+from typing import Any, Dict
+
+import pandas as pd
 
 from ..constants import ALPHA
 from ..utils import map_strings, to_json_types

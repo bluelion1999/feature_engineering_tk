@@ -234,7 +234,8 @@ def compare(other):
     """Print the combinations that behave differently in another copy of the library."""
     here = Path(__file__).resolve().parents[1]
     outputs = []
-    for source in (Path(other).resolve(), here):
+    for folder in (Path(other).resolve(), here):
+        source = folder / 'src' if (folder / 'src').is_dir() else folder  # up to 3.2.1 there was no src
         # The other version may not have this file, so both are run from here with their own library
         code = f"import sys; sys.path[:0] = [{str(source)!r}, {str(here)!r}]; import tests.behavior as b; b.snapshot()"
         environment = {**os.environ, 'PYTHONIOENCODING': 'utf-8'}

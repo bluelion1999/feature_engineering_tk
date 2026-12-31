@@ -4,11 +4,12 @@ Feature engineering and model suggestion mixins for TargetAnalyzer.
 Contains methods for suggesting feature transformations and ML models.
 """
 
+import logging
+from typing import Any, Dict, List, Optional, Union
+
 import numpy as np
 import pandas as pd
-import logging
 from scipy import stats
-from typing import Dict, Any, List, Optional, Union
 
 from .. import statistical_utils
 from ..constants import (
@@ -17,7 +18,7 @@ from ..constants import (
     LOW_CARDINALITY,
     MANY_FEATURES,
     MEDIUM_CARDINALITY,
-    SMALL_DATASET_ROWS
+    SMALL_DATASET_ROWS,
 )
 from ..utils import countable, get_feature_columns, get_numeric_columns
 

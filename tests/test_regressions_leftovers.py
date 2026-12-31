@@ -5,8 +5,14 @@ import pandas as pd
 import pytest
 from sklearn.preprocessing import LabelEncoder
 
-from feature_engineering_tk import DataAnalyzer, DataPreprocessor, FeatureEngineer, TargetAnalyzer, quick_analysis
-from feature_engineering_tk import FeaturePipeline
+from feature_engineering_tk import (
+    DataAnalyzer,
+    DataPreprocessor,
+    FeatureEngineer,
+    FeaturePipeline,
+    TargetAnalyzer,
+    quick_analysis,
+)
 from feature_engineering_tk.utils import countable
 
 

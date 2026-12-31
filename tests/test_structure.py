@@ -10,7 +10,7 @@ import pytest
 if sys.version_info < (3, 9):
     pytest.skip('ast.unparse() needs Python 3.9', allow_module_level=True)
 
-PACKAGE = Path(__file__).parents[1] / 'feature_engineering_tk'
+PACKAGE = Path(__file__).parents[1] / 'src' / 'feature_engineering_tk'
 MODULES = {path.relative_to(PACKAGE).as_posix(): ast.parse(path.read_text(encoding='utf-8'))
            for path in sorted(PACKAGE.rglob('*.py'))}
 REPEATED_LINES = 8  # Shorter runs of equal lines are usually signatures and guards

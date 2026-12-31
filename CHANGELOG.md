@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `create_binning()` raises `ValidationError` for a column without values, instead of adding an empty column.
 - Sparse columns give a warning, because many methods don't support them.
 - `DataTypeError` is also a `TypeError`.
+- Python 3.13 is supported, and CI also tests the oldest supported libraries.
+- For contributors: the package is in `src/`, `pyproject.toml` holds all settings, and `ruff` replaces `flake8` and `black`. After pulling this change, run `pip install -e ".[dev]"` again.
 - Thresholds, defaults and shared calculations are each defined in one place. Results don't change.
 - `handle_outliers(action='cap')` logs the limits it used.
 

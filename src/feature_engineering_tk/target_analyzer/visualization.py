@@ -4,13 +4,14 @@ Visualization mixin for TargetAnalyzer.
 Contains all plotting methods for classification and regression tasks.
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-from matplotlib.figure import Figure
-import seaborn as sns
 import logging
 from typing import List, Optional
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import seaborn as sns
+from matplotlib.figure import Figure
 from scipy import stats
 
 from ..exceptions import DataTypeError, InvalidMethodError

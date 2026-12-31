@@ -5,27 +5,27 @@ Provides intelligent automation for ML workflows including preprocessing, featur
 statistical analysis, and model recommendations.
 """
 
+from . import statistical_utils
+from .base import FeatureEngineeringBase
 from .data_analysis import DataAnalyzer, quick_analysis
-from .target_analyzer import TargetAnalyzer
+from .exceptions import (
+    ColumnNotFoundError,
+    ConstantColumnError,
+    DataTypeError,
+    EmptyDataFrameError,
+    InfiniteValuesError,
+    InsufficientDataError,
+    InvalidMethodError,
+    InvalidStrategyError,
+    MLToolkitError,
+    TransformerNotFittedError,
+    ValidationError,
+)
 from .feature_engineering import FeatureEngineer
-from .preprocessing import DataPreprocessor
 from .feature_selection import FeatureSelector, select_features_auto
 from .pipeline import FeaturePipeline
-from .base import FeatureEngineeringBase
-from .exceptions import (
-    MLToolkitError,
-    ValidationError,
-    ColumnNotFoundError,
-    InvalidStrategyError,
-    InvalidMethodError,
-    DataTypeError,
-    InfiniteValuesError,
-    EmptyDataFrameError,
-    InsufficientDataError,
-    TransformerNotFittedError,
-    ConstantColumnError,
-)
-from . import statistical_utils
+from .preprocessing import DataPreprocessor
+from .target_analyzer import TargetAnalyzer
 
 __version__ = '3.2.1'
 

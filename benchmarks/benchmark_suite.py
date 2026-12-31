@@ -6,22 +6,12 @@ performance-critical operations in the Feature Engineering Toolkit.
 """
 
 import time
+from typing import Any, Callable, Dict
+
 import numpy as np
 import pandas as pd
-from typing import Callable, Dict, Any, List
-import sys
-import os
 
-# Add parent directory to path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-
-from feature_engineering_tk import (
-    DataPreprocessor,
-    FeatureEngineer,
-    DataAnalyzer,
-    TargetAnalyzer,
-    FeatureSelector
-)
+from feature_engineering_tk import DataPreprocessor, TargetAnalyzer
 
 
 class BenchmarkSuite:

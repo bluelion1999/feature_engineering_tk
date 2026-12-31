@@ -12,6 +12,7 @@ from .utils import (
     get_numeric_columns,
     validate_numeric_columns,
     get_string_columns,
+    countable,
     has_decimals,
     to_json_types
 )
@@ -19,8 +20,6 @@ from .exceptions import (
     ValidationError,
     InvalidStrategyError,
     InvalidMethodError,
-    DataTypeError,
-    EmptyDataFrameError,
 )
 from .data_analysis import DataAnalyzer
 
@@ -348,7 +347,11 @@ class DataPreprocessor(FeatureEngineeringBase):
                 return self if inplace else df_result
 
         rows_before_drop = len(df_result)
-        df_result = df_result.drop_duplicates(subset=subset, keep=keep)
+        counted = countable(df_result)
+        if counted is df_result:
+            df_result = df_result.drop_duplicates(subset=subset, keep=keep)
+        else:  # some columns hold lists, which pandas can't compare
+            df_result = df_result[~counted.duplicated(subset=subset, keep=keep)]
         rows_removed = rows_before_drop - len(df_result)
 
         if rows_removed > 0:
@@ -650,7 +653,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         # validate_data_quality() below so both methods agree on what counts
         # as "constant".
         # Without rows, nothing is known about any column.
-        constant_cols = [col for col in df_result.columns if len(df_result) and df_result[col].nunique() <= 1]
+        constant_cols = [col for col in df_result.columns if len(df_result) and countable(df_result[col]).nunique() <= 1]
 
         if constant_cols:
             logger.info(f"Removing {len(constant_cols)} constant columns: {constant_cols}")
@@ -699,7 +702,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         high_card_cols = []
         for col in df_result.columns:
             if len(df_result) > 0 and not has_decimals(df_result[col]):
-                cardinality_ratio = df_result[col].nunique() / len(df_result)
+                cardinality_ratio = countable(df_result[col]).nunique() / len(df_result)
                 if cardinality_ratio >= threshold:
                     high_card_cols.append(col)
 
@@ -1160,12 +1163,12 @@ class DataPreprocessor(FeatureEngineeringBase):
 
         for col in columns:
 
-            before_unique = df_result[col].nunique()
+            before_unique = countable(df_result[col]).nunique()
             text = _text_values(df_result[col])
             if text.empty:
                 continue
             df_result[col] = _with_text(df_result[col], text.str.strip().str.replace(r'\s+', ' ', regex=True))
-            after_unique = df_result[col].nunique()
+            after_unique = countable(df_result[col]).nunique()
 
             if before_unique != after_unique:
                 logger.info(f"Standardized '{col}': {before_unique} -> {after_unique} unique values")
@@ -1277,7 +1280,7 @@ class DataPreprocessor(FeatureEngineeringBase):
             )
 
         # Duplicates
-        validation['duplicate_rows'] = int(self.df.duplicated().sum())
+        validation['duplicate_rows'] = int(countable(self.df).duplicated().sum())
         if validation['duplicate_rows'] > 0:
             validation['issues_found'].append(
                 f"{validation['duplicate_rows']} duplicate rows found"
@@ -1290,7 +1293,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         # agree on what gets flagged/dropped.
         validation['constant_columns'] = [
             col for col in self.df.columns
-            if len(self.df) and self.df[col].nunique() <= 1
+            if len(self.df) and countable(self.df[col]).nunique() <= 1
         ]
         if validation['constant_columns']:
             validation['issues_found'].append(
@@ -1301,7 +1304,7 @@ class DataPreprocessor(FeatureEngineeringBase):
         for col in self.df.columns:
             if len(self.df) <= 10 or has_decimals(self.df[col]):
                 continue
-            if self.df[col].nunique() / len(self.df) > self.HIGH_CARDINALITY_THRESHOLD:
+            if countable(self.df[col]).nunique() / len(self.df) > self.HIGH_CARDINALITY_THRESHOLD:
                 validation['high_cardinality_columns'].append(col)
         if validation['high_cardinality_columns']:
             validation['issues_found'].append(
@@ -1606,13 +1609,13 @@ class DataPreprocessor(FeatureEngineeringBase):
                 lines.append(f"- **Columns changed:** {op['cols_changed']:+d}")
 
                 if op['parameters']:
-                    lines.append(f"- **Parameters:**")
+                    lines.append("- **Parameters:**")
                     for key, value in op['parameters'].items():
                         if value is not None:
                             lines.append(f"  - `{key}`: {value}")
 
                 if 'details' in op:
-                    lines.append(f"- **Details:**")
+                    lines.append("- **Details:**")
                     for key, value in op['details'].items():
                         lines.append(f"  - {key}: {value}")
 

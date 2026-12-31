@@ -202,8 +202,6 @@ class StatisticalMixin:
             feature_columns = get_feature_columns(self.df, exclude_columns=[self.target_column], numeric_only=False)
 
         results = []
-        target = self.df[self.target_column].dropna()
-
         for feature in feature_columns:
             if feature == self.target_column:
                 continue

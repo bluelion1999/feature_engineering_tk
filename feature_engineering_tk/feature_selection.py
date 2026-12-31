@@ -11,7 +11,6 @@ from typing import List, Optional, Tuple, Union, Dict, Callable, Any
 
 from .base import FeatureEngineeringBase
 from .utils import (
-    validate_columns,
     encode_categories,
     get_numeric_columns,
     get_feature_columns

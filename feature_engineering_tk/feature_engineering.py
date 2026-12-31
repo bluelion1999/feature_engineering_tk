@@ -5,15 +5,17 @@ import joblib
 from itertools import combinations
 from pathlib import Path
 from sklearn.preprocessing import (
-    StandardScaler, MinMaxScaler, RobustScaler, LabelEncoder
+    StandardScaler, MinMaxScaler, RobustScaler
 )
 from typing import List, Optional, Dict, Union, Any
 
-from ._encoders import ObjectOrdinalEncoder, TextOneHotEncoder, _as_number, _as_objects, _as_text, _holds_numbers
+from ._encoders import (
+    ObjectOrdinalEncoder, TextLabelEncoder, TextOneHotEncoder,
+    _as_number, _as_objects, _as_text, _holds_numbers
+)
 from .base import FeatureEngineeringBase
 from .utils import (
     validate_columns,
-    get_numeric_columns,
     validate_numeric_columns
 )
 from .exceptions import (
@@ -107,7 +109,7 @@ class FeatureEngineer(FeatureEngineeringBase):
         valid_cols = validate_columns(df_result, columns)
 
         for col in valid_cols:
-            encoder = LabelEncoder()
+            encoder = TextLabelEncoder()
             non_null_mask = df_result[col].notna()
             has_nan = not non_null_mask.all()
             non_null_values = df_result.loc[non_null_mask, col].astype(str)
@@ -115,7 +117,8 @@ class FeatureEngineer(FeatureEngineeringBase):
             num_classes = 0
             if len(non_null_values) > 0:
                 encoder.fit(non_null_values)
-                if _holds_numbers(df_result.loc[non_null_mask, col]):
+                encoder.numeric = _holds_numbers(df_result.loc[non_null_mask, col])
+                if encoder.numeric:
                     # As text, 10 would come before 2
                     encoder.classes_ = np.array(sorted(encoder.classes_, key=_as_number), dtype=encoder.classes_.dtype)
                 encoded_values = encoder.transform(non_null_values)
@@ -762,7 +765,11 @@ class FeatureEngineer(FeatureEngineeringBase):
             )
 
         # Fixed: Division by zero protection with configurable epsilon
-        df_result[name] = df_result[numerator] / (df_result[denominator] + epsilon)
+        divisor = df_result[denominator] + epsilon
+        cancelled = (divisor == 0).fillna(False).astype(bool)
+        if cancelled.any():  # the denominator is exactly -epsilon, so it is safe as it is
+            divisor = divisor.mask(cancelled, df_result[denominator])
+        df_result[name] = df_result[numerator] / divisor
         logger.info(f"Created ratio feature '{name}'")
 
         if inplace:

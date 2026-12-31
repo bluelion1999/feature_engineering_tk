@@ -8,7 +8,7 @@ and distribution analysis methods.
 import pandas as pd
 import numpy as np
 import logging
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Tuple
 from scipy import stats
 
 from ..base import FeatureEngineeringBase

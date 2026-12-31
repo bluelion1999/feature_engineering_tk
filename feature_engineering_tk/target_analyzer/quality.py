@@ -8,7 +8,7 @@ import pandas as pd
 import logging
 from typing import Dict, Any, List, Optional
 
-from ..utils import get_feature_columns
+from ..utils import countable, get_feature_columns
 from ..data_analysis import DataAnalyzer
 
 # Configure logging
@@ -127,7 +127,7 @@ class QualityMixin:
         # Constant features
         constant_features = []
         for col in feature_cols:
-            if self.df[col].nunique() == 1:
+            if countable(self.df[col]).nunique() == 1:
                 constant_features.append(col)
 
         results['constant_features'] = constant_features

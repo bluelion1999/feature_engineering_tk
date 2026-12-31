@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-30
+
+Some fixes change results, so compare before you upgrade a model in production:
+
+- P-values for regression data with repeated index labels were far too small. Run those analyses again.
+- `encode_categorical_label()` gives numeric columns other codes. Encode the training data again and retrain.
+- `suggest_feature_engineering()` suggests binning far less often, and `detect_outliers_iqr()` skips columns that are mostly one value.
+- Some calls that used to give a wrong or empty result now raise an error.
+
+The [upgrade guide](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/upgrading.md) lists what to do.
+
 ### Added
 
 - **`target_encode` step in `FeaturePipeline`** replaces a category with its average target, for columns with many categories. `fit_transform()` encodes each training row without using its own target, so the target doesn't leak. See the [guide](https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/guides/pipelines.md).

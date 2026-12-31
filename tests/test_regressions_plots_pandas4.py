@@ -92,7 +92,7 @@ class TestBoxPlotColumns:
         pd.Categorical([1, 2] * (N // 2)), pd.array([1, None] * (N // 2), dtype='Int64'),
         pd.Series([1, 2.5] * (N // 2), dtype=object).to_numpy(),
         pytest.param(pd.to_timedelta(range(N), 'D'), marks=pytest.mark.skipif(
-            pd.__version__ < '2', reason="older libraries can't plot durations")),
+            pd.__version__ < '3', reason="pandas can't draw box plots of durations before version 3")),
     ])
     def test_numbers_of_any_type(self, df, values):
         analyzer = TargetAnalyzer(df.assign(c=values), 'y', task='classification')

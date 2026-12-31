@@ -420,8 +420,12 @@ class TestSideEffects:
         target = hours if unit == 'duration' else hours + pd.Timestamp('2020')
         df = pd.DataFrame({'g': list('abc') * 20, 'y': target})
         result = TargetAnalyzer(df, 'y', task='regression').analyze_feature_target_relationship()
-        assert 'g' in set(result['feature'])
         assert su.validate_sample_size([target, target])['actual_sizes'] == [60, 60]
+        try:
+            expected = stats.f_oneway(*[group for _, group in target.groupby(df['g'])])
+        except TypeError:
+            pytest.skip("this version of scipy can't compare groups of dates or durations")
+        assert result.set_index('feature').loc['g', 'pvalue'] == pytest.approx(expected.pvalue)
 
     @pytest.mark.parametrize('dtype', ['uint8', 'uint16', 'uint32', 'uint64'])
     def test_unsigned_integers(self, rng, dtype):

@@ -81,3 +81,46 @@ class GroupComparison(Result):
             f"{self.effect_interpretation} effect ({self.effect_size:.3f})",
             self.groups.to_string(index=False), self.pairs.to_string(index=False)]
         return '\n\n'.join(lines + ([f"Warnings: {self.warnings}"] if self.warnings else []))
+
+
+@dataclass(frozen=True, eq=False)
+class DatasetComparison(Result):
+    """
+    Which columns changed between two datasets, and by how much.
+
+    Attributes:
+        reference_rows: Rows in the first dataset
+        new_rows: Rows in the second dataset
+        table: One row per comparison, as described in compare_datasets()
+        missing_columns: Columns that only the first dataset has
+        added_columns: Columns that only the second dataset has
+        new_categories: For each text column, the categories that only the second dataset has
+    """
+
+    reference_rows: int
+    new_rows: int
+    table: pd.DataFrame
+    missing_columns: List[str]
+    added_columns: List[str]
+    new_categories: Dict[str, List[Any]]
+
+    @property
+    def changed(self) -> pd.DataFrame:
+        """The comparisons that found a change that matters."""
+        return self.table[~self.table['verdict'].isin(['stable', 'unknown'])].reset_index(drop=True)
+
+    def to_frame(self) -> pd.DataFrame:
+        """
+        Get every comparison.
+
+        Returns:
+            DataFrame with the largest changes first
+        """
+        return self.table.copy()
+
+    def __str__(self) -> str:
+        lines = [f"{self.reference_rows} rows compared with {self.new_rows} new rows",
+                 'No column changed' if self.changed.empty else self.changed.to_string(index=False)]
+        lines += [f"{name}: {columns}" for name, columns in [
+            ('Missing columns', self.missing_columns), ('Added columns', self.added_columns)] if columns]
+        return '\n\n'.join(lines)

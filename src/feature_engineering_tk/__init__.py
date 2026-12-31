@@ -7,6 +7,7 @@ statistical analysis, and model recommendations.
 
 from . import statistical_utils, transformers
 from .base import FeatureEngineeringBase
+from .comparison import compare_datasets
 from .data_analysis import DataAnalyzer, quick_analysis
 from .exceptions import (
     ColumnNotFoundError,
@@ -40,6 +41,7 @@ __all__ = [
     'FeatureEngineeringBase',
     # Helper Functions
     'quick_analysis',
+    'compare_datasets',
     'select_features_auto',
     # Exceptions
     'MLToolkitError',

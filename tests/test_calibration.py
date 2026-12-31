@@ -13,7 +13,7 @@ import pytest
 from scipy import stats
 from sklearn.linear_model import LinearRegression
 
-from feature_engineering_tk import FeaturePipeline, TargetAnalyzer, statistical_utils
+from feature_engineering_tk import FeaturePipeline, TargetAnalyzer, compare_datasets, statistical_utils
 
 
 def _null_rejection_rate(draw_groups, n_features=600, seed=0):
@@ -225,3 +225,20 @@ def test_tukey_would_fail_where_games_howell_is_chosen():
         return [rng.normal(0, 4, 20), rng.normal(0, 1, 60), rng.normal(0, 1, 60)]
     assert _pair_false_alarms(draw, 'tukey') > 0.12
     assert _pair_false_alarms(draw, 'games_howell') <= 0.065
+
+
+@pytest.mark.parametrize('draw', [
+    pytest.param(lambda r, n: r.normal(size=n), id='numbers'),
+    pytest.param(lambda r, n: r.poisson(1, n), id='few-numbers'),
+    pytest.param(lambda r, n: r.choice(list('abc'), n, p=[0.9, 0.08, 0.02]), id='uneven-categories'),
+    pytest.param(lambda r, n: r.zipf(1.5, n).clip(max=300).astype(str), id='many-categories'),
+    pytest.param(lambda r, n: np.where(r.random(n) < 0.03, np.nan, 1.0), id='missing'),
+])
+@pytest.mark.parametrize('rows', [(60, 40), (1000, 300)])
+def test_same_data_is_rarely_called_different(draw, rows):
+    rng = np.random.default_rng(0)
+    old, new = (pd.DataFrame({f'c{i}': draw(rng, n) for i in range(800)}) for n in rows)
+    result = compare_datasets(old, new).to_frame()
+    assert (result['pvalue'] < 0.05).mean() <= 0.07
+    # The correction for 800 columns leaves almost no false alarms
+    assert (~result['verdict'].isin(['stable', 'unknown'])).mean() <= 0.0025

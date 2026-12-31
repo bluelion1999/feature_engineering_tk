@@ -56,6 +56,34 @@ bins = analyzer.suggest_binning(max_bins=10, min_unique=20)
 print(bins[['column', 'strategy', 'num_bins', 'reason']])
 ```
 
+## Did the data change?
+
+A model works on new data only if that data looks like the training data. `compare_datasets()` finds the columns that changed:
+
+```python
+from feature_engineering_tk import compare_datasets
+
+train, new = df.iloc[:50], df.iloc[50:]
+changes = compare_datasets(train, new)
+print(changes.changed)         # only the changes that matter, the largest first
+print(changes.to_frame())      # every comparison
+print(changes.new_categories)  # categories that the training data doesn't have
+```
+
+For each column it compares the known values, and how many are missing. `missing_columns` and `added_columns` list columns that only one of the datasets has.
+
+The effect size is the share of rows that would have to change to make both datasets look the same:
+
+| Effect size | Verdict |
+|---|---|
+| Below 0.08, or not significant | `stable` |
+| 0.08 to 0.2 | `minor change` |
+| 0.2 and above | `major change` |
+
+With 500,000 rows, a shift of 0.01 standard deviations is highly significant, but only 0.4% of rows differ, so the verdict is `stable`. `different type` means, for example, text where there were numbers. `unknown` means that almost every value is different, as in an identifier.
+
+`stable` doesn't prove that nothing changed. With few rows, only large changes can be found.
+
 ## Plots
 
 Plot methods return a matplotlib `Figure`, or `None` when there is nothing to plot. Pass `show=False` to save a figure without displaying it.

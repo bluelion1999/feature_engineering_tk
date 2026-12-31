@@ -16,10 +16,12 @@ from .utils import (
     get_numeric_columns,
     get_feature_columns
 )
-from .exceptions import ColumnNotFoundError, DataTypeError, InvalidMethodError
+from .exceptions import ColumnNotFoundError, DataTypeError, InvalidMethodError, ValidationError
 
 # Configure logging
 logger = logging.getLogger(__name__)
+
+TASKS = ['classification', 'regression']
 
 
 def _eta_squared(feature: pd.Series, groups: pd.Series) -> float:
@@ -50,6 +52,24 @@ def _impute_medians(X: pd.DataFrame) -> pd.DataFrame:
     X = X.copy()
     X[missing] = filled.fillna(filled.median()).fillna(0.0)
     return X
+
+
+def _check_k(k: Any) -> None:
+    if not isinstance(k, (int, np.integer)) or isinstance(k, bool) or k < 0:
+        raise ValidationError(f"k must be a whole number from 0 up, got {k!r}")
+
+
+def _check_task(task: str) -> None:
+    if task not in TASKS:
+        raise InvalidMethodError(task, TASKS)
+
+
+def _with_scores(scores: Dict[str, float]) -> List[str]:
+    """Return the features that have a score. Constant features often have none."""
+    undefined = [col for col, score in scores.items() if pd.isna(score)]
+    if undefined:
+        logger.warning(f"Not selecting features whose score is undefined: {undefined}")
+    return [col for col in scores if col not in undefined]
 
 
 class FeatureSelector(FeatureEngineeringBase):
@@ -90,6 +110,20 @@ class FeatureSelector(FeatureEngineeringBase):
         self.selected_features: List[str] = []
         self.feature_scores: Dict[str, Dict[str, float]] = {}
 
+    def _with_target(self, exclude_columns: Optional[Union[str, List[str]]]) -> List[str]:
+        """Return the columns to exclude as a list that includes the target."""
+        if exclude_columns is None:
+            exclude_columns = []
+        excluded = [exclude_columns] if isinstance(exclude_columns, str) else list(exclude_columns)
+        if self.target_column and self.target_column not in excluded:
+            excluded.append(self.target_column)
+        return excluded
+
+    def _store_scores(self, score_type: str, scores: Dict[str, float]) -> None:
+        """Store a method's scores as the latest ones, also if the method ran before."""
+        self.feature_scores.pop(score_type, None)
+        self.feature_scores[score_type] = scores
+
     def select_by_variance(self, threshold: float = 0.0,
                            exclude_columns: Optional[List[str]] = None) -> List[str]:
         """
@@ -107,11 +141,7 @@ class FeatureSelector(FeatureEngineeringBase):
         Returns:
             List of selected feature names, empty if no feature passes
         """
-        # Add target column to exclusion list if present
-        if exclude_columns is None:
-            exclude_columns = []
-        if self.target_column and self.target_column not in exclude_columns:
-            exclude_columns = exclude_columns + [self.target_column]
+        exclude_columns = self._with_target(exclude_columns)
 
         feature_cols = get_feature_columns(self.df, exclude_columns, numeric_only=True)
 
@@ -135,8 +165,8 @@ class FeatureSelector(FeatureEngineeringBase):
         selected = [col for col, selected in zip(feature_cols, support) if selected]
         self.selected_features = selected
 
-        variances = dict(zip(feature_cols, self.df[feature_cols].var()))
-        self.feature_scores['variance'] = variances
+        # Population variance, which is what the threshold is compared with
+        self._store_scores('variance', dict(zip(feature_cols, self.df[feature_cols].var(ddof=0))))
 
         return selected
 
@@ -186,11 +216,9 @@ class FeatureSelector(FeatureEngineeringBase):
         Returns:
             List of selected feature names, in column order
         """
-        # Add target column to exclusion list if present
-        if exclude_columns is None:
-            exclude_columns = []
-        if self.target_column and self.target_column not in exclude_columns:
-            exclude_columns = exclude_columns + [self.target_column]
+        if task is not None:
+            _check_task(task)
+        exclude_columns = self._with_target(exclude_columns)
 
         feature_cols = get_feature_columns(self.df, exclude_columns, numeric_only=True)
 
@@ -223,7 +251,8 @@ class FeatureSelector(FeatureEngineeringBase):
         Select top k features most correlated with target.
 
         Args:
-            k: Number of features to select
+            k: Number of features to select. Features whose correlation is undefined,
+                such as constant ones, are never selected.
             method: 'pearson', 'spearman' or 'kendall'
             exclude_columns: Columns to leave out. The target is always left out.
 
@@ -232,11 +261,13 @@ class FeatureSelector(FeatureEngineeringBase):
 
         Raises:
             ValueError: If target_column is not set
+            ValidationError: If k is not a whole number from 0 up
             ColumnNotFoundError: If target_column is not found in the dataframe
             DataTypeError: If target_column is not numeric (correlation requires a
                 numeric target; use select_by_statistical_test with chi2 or
                 mutual_info_classif for categorical targets instead)
         """
+        _check_k(k)
         if not self.target_column:
             raise ValueError("target_column must be specified for this method")
 
@@ -250,11 +281,7 @@ class FeatureSelector(FeatureEngineeringBase):
                 str(self.df[self.target_column].dtype)
             )
 
-        # Add target column to exclusion list if present
-        if exclude_columns is None:
-            exclude_columns = []
-        if self.target_column and self.target_column not in exclude_columns:
-            exclude_columns = exclude_columns + [self.target_column]
+        exclude_columns = self._with_target(exclude_columns)
 
         feature_cols = get_feature_columns(self.df, exclude_columns, numeric_only=True)
 
@@ -266,10 +293,9 @@ class FeatureSelector(FeatureEngineeringBase):
         correlations = self.df[feature_cols].corrwith(self.df[self.target_column], method=method).abs()
         correlations = correlations.sort_values(ascending=False)
 
-        top_k = min(k, len(correlations))
-        selected = correlations.head(top_k).index.tolist()
+        selected = _with_scores(correlations.to_dict())[:k]
         self.selected_features = selected
-        self.feature_scores['correlation_with_target'] = correlations.to_dict()
+        self._store_scores('correlation_with_target', correlations.to_dict())
 
         return selected
 
@@ -297,7 +323,8 @@ class FeatureSelector(FeatureEngineeringBase):
         feature values are filled with the column median, with a warning.
 
         Args:
-            k: Number of top features to select
+            k: Number of top features to select. Features whose score is undefined,
+                such as constant ones, are never selected.
             task: 'classification' or 'regression'. Determines the default score_func
                 when score_func is not provided.
             score_func: A callable scoring function, or one of the recognized string
@@ -312,22 +339,21 @@ class FeatureSelector(FeatureEngineeringBase):
 
         Raises:
             ValueError: If target_column is not set
+            ValidationError: If k is not a whole number from 0 up
             ColumnNotFoundError: If target_column is not found in the dataframe
-            InvalidMethodError: If score_func is an unrecognized string
+            InvalidMethodError: If task or score_func is not recognized
             Exception: Errors from the scoring function are not caught, such as
                 a ValueError for infinite values or for negative values with chi2
         """
+        _check_k(k)
+        _check_task(task)
         if not self.target_column:
             raise ValueError("target_column must be specified for this method")
 
         if self.target_column not in self.df.columns:
             raise ColumnNotFoundError(self.target_column, available_columns=list(self.df.columns))
 
-        # Add target column to exclusion list if present
-        if exclude_columns is None:
-            exclude_columns = []
-        if self.target_column and self.target_column not in exclude_columns:
-            exclude_columns = exclude_columns + [self.target_column]
+        exclude_columns = self._with_target(exclude_columns)
 
         feature_cols = get_feature_columns(self.df, exclude_columns, numeric_only=True)
 
@@ -361,8 +387,10 @@ class FeatureSelector(FeatureEngineeringBase):
         X, y = self._labelled_rows(feature_cols)
         selector.fit(_impute_medians(X), y)
 
-        selected = [col for col, selected in zip(feature_cols, selector.get_support()) if selected]
-        self.feature_scores['statistical_test'] = dict(zip(feature_cols, selector.scores_))
+        scores = dict(zip(feature_cols, selector.scores_))
+        scored = _with_scores(scores)
+        selected = [col for col, chosen in zip(feature_cols, selector.get_support()) if chosen and col in scored]
+        self._store_scores('statistical_test', scores)
         self.selected_features = selected
 
         return selected
@@ -399,21 +427,20 @@ class FeatureSelector(FeatureEngineeringBase):
 
         Raises:
             ValueError: If target_column is not set
+            ValidationError: If k is not a whole number from 0 up
             ColumnNotFoundError: If target_column is not found in the dataframe
             Exception: Errors from the model are not caught, such as a ValueError
                 for infinite values or for text labels with task='regression'
         """
+        _check_k(k)
+        _check_task(task)
         if not self.target_column:
             raise ValueError("target_column must be specified for this method")
 
         if self.target_column not in self.df.columns:
             raise ColumnNotFoundError(self.target_column, available_columns=list(self.df.columns))
 
-        # Add target column to exclusion list if present
-        if exclude_columns is None:
-            exclude_columns = []
-        if self.target_column and self.target_column not in exclude_columns:
-            exclude_columns = exclude_columns + [self.target_column]
+        exclude_columns = self._with_target(exclude_columns)
 
         numeric_cols = get_feature_columns(self.df, exclude_columns, numeric_only=True)
         candidates = numeric_cols
@@ -427,7 +454,7 @@ class FeatureSelector(FeatureEngineeringBase):
         if not feature_cols:
             logger.warning("No usable features available for importance-based selection")
             self.selected_features = []
-            self.feature_scores['importance'] = {}
+            self._store_scores('importance', {})
             return []
 
         X = pd.concat([_impute_medians(X[numeric_cols]), encoded], axis=1)[feature_cols]
@@ -441,7 +468,7 @@ class FeatureSelector(FeatureEngineeringBase):
         importances = dict(zip(feature_cols, model.feature_importances_))
         selected = sorted(importances, key=lambda col: importances[col], reverse=True)[:k]
 
-        self.feature_scores['importance'] = importances
+        self._store_scores('importance', importances)
         self.selected_features = selected
 
         return selected
@@ -458,19 +485,16 @@ class FeatureSelector(FeatureEngineeringBase):
         Returns:
             List of selected feature names
         """
-        if exclude_columns is None:
-            exclude_columns = []
-
-        if self.target_column and self.target_column not in exclude_columns:
-            exclude_columns = exclude_columns + [self.target_column]
+        exclude_columns = self._with_target(exclude_columns)
 
         feature_cols = [col for col in self.df.columns if col not in exclude_columns]
 
-        missing_ratios = self.df[feature_cols].isnull().sum() / len(self.df)
+        # Without rows, nothing is missing
+        missing_ratios = self.df[feature_cols].isnull().sum() / max(len(self.df), 1)
         selected = missing_ratios[missing_ratios <= threshold].index.tolist()
 
         self.selected_features = selected
-        self.feature_scores['missing_ratios'] = missing_ratios.to_dict()
+        self._store_scores('missing_ratios', missing_ratios.to_dict())
 
         return selected
 
@@ -590,6 +614,8 @@ def select_features_auto(df: pd.DataFrame,
         >>> selector.selected_features
         ['feature1', 'feature3', 'feature7']
     """
+    _check_k(max_features)
+    _check_task(task)
     selector = FeatureSelector(df, target_column)
 
     logger.info("Step 1: Removing low variance features...")

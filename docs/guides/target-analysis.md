@@ -47,7 +47,7 @@ regressor.analyze_target_distribution()
 regressor.analyze_feature_correlations(method='spearman')
 regressor.plot_feature_vs_target(max_features=6, show=False)
 
-# Residual analysis needs your model's predictions, with the same index as df
+# Your model's predictions: an array in row order, or a Series with the index of df
 predictions = 0.1 * df['income']
 regressor.analyze_residuals(predictions)
 regressor.plot_residuals(predictions, show=False)

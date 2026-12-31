@@ -42,6 +42,15 @@ def test_false_positive_rate_is_nominal(draw_groups):
     assert 0.02 <= _null_rejection_rate(draw_groups) <= 0.08
 
 
+@pytest.mark.parametrize('method', ['pearson', 'spearman'])
+def test_correlation_false_positive_rate_with_repeated_index_labels(method):
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame(rng.normal(size=(60, 601))).rename(columns=str).set_axis(list(range(30)) * 2)
+    result = TargetAnalyzer(df, '600', task='regression').analyze_feature_correlations(method=method)
+    assert len(result) == 600
+    assert 0.02 <= (result['pvalue'] < 0.05).mean() <= 0.08
+
+
 def _coverage(interval, truth, n_sims=2000, seed=0):
     rng = np.random.default_rng(seed)
     hits = 0

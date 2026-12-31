@@ -15,6 +15,7 @@ from sklearn.feature_selection import mutual_info_classif, mutual_info_regressio
 from sklearn.metrics import r2_score
 
 from ..utils import encode_categories, get_feature_columns, get_numeric_columns
+from ..exceptions import InvalidMethodError
 from .. import statistical_utils
 
 # Configure logging
@@ -236,7 +237,9 @@ class StatisticalMixin:
 
                     else:
                         # Chi-square test for categorical feature vs categorical target
-                        contingency_table = pd.crosstab(self.df[feature], self.df[self.target_column])
+                        # crosstab() can't handle repeated index labels
+                        rows = self.df[[feature, self.target_column]].reset_index(drop=True)
+                        contingency_table = pd.crosstab(rows[feature], rows[self.target_column])
 
                         result_dict = {'feature': feature}
                         warnings_list = []
@@ -265,12 +268,11 @@ class StatisticalMixin:
 
                 elif self.task == 'regression':
                     if pd.api.types.is_numeric_dtype(self.df[feature]):
-                        valid_idx = self.df[[feature, self.target_column]].dropna().index
-                        if len(valid_idx) <= 2:
+                        known = self.df[[feature, self.target_column]].dropna()
+                        if len(known) <= 2:
                             continue
 
-                        corr, pvalue = pearsonr(self.df.loc[valid_idx, feature],
-                                                self.df.loc[valid_idx, self.target_column])
+                        corr, pvalue = pearsonr(known[feature], known[self.target_column])
 
                         result_dict = {
                             'feature': feature,
@@ -449,7 +451,14 @@ class StatisticalMixin:
 
         Returns:
             DataFrame with correlation results sorted by absolute correlation.
+
+        Raises:
+            InvalidMethodError: If method is not recognized
         """
+        methods = ['pearson', 'spearman']
+        if method not in methods:
+            raise InvalidMethodError(method, methods)
+
         if self.task != 'regression':
             logger.warning("analyze_feature_correlations() is only available for regression tasks")
             return pd.DataFrame()
@@ -462,20 +471,15 @@ class StatisticalMixin:
             if feature == self.target_column:
                 continue
 
-            valid_idx = self.df[[feature, self.target_column]].dropna().index
-            if len(valid_idx) < 3:
+            known = self.df[[feature, self.target_column]].dropna()
+            if len(known) < 3:
                 continue
 
             try:
                 if method == 'pearson':
-                    corr, pvalue = pearsonr(self.df.loc[valid_idx, feature],
-                                           self.df.loc[valid_idx, self.target_column])
-                elif method == 'spearman':
-                    corr, pvalue = spearmanr(self.df.loc[valid_idx, feature],
-                                            self.df.loc[valid_idx, self.target_column])
+                    corr, pvalue = pearsonr(known[feature], known[self.target_column])
                 else:
-                    logger.warning(f"Unknown correlation method: {method}")
-                    continue
+                    corr, pvalue = spearmanr(known[feature], known[self.target_column])
 
                 result_dict = {
                     'feature': feature,
@@ -488,7 +492,7 @@ class StatisticalMixin:
                 if include_ci:
                     ci = statistical_utils.calculate_correlation_ci(
                         corr,
-                        n=len(valid_idx),
+                        n=len(known),
                         confidence=confidence_level,
                         method=method
                     )
@@ -496,8 +500,7 @@ class StatisticalMixin:
                     result_dict['ci_upper'] = ci['ci_upper']
 
                 if check_linearity and method == 'pearson':
-                    spearman_corr, _ = spearmanr(self.df.loc[valid_idx, feature],
-                                                 self.df.loc[valid_idx, self.target_column])
+                    spearman_corr, _ = spearmanr(known[feature], known[self.target_column])
                     diff = abs(corr - spearman_corr)
 
                     if diff > 0.2:
@@ -638,18 +641,21 @@ class StatisticalMixin:
         of 5000 residuals when there are more, so results are reproducible.
 
         Args:
-            predictions: Predicted target values (must have same index as self.df)
+            predictions: Predicted target values. A Series is matched by index, and may
+                cover some of the rows. An array or list needs one value per row, or
+                per row with a known target, in the same order.
 
         Returns:
             Dict containing residual statistics and test results
+
+        Raises:
+            ValidationError: If the predictions can't be matched to the rows
         """
         if self.task != 'regression':
             logger.warning("analyze_residuals() is only available for regression tasks")
             return {}
 
-        common_idx = self.df[self.target_column].dropna().index.intersection(predictions.index)
-        actual = self.df.loc[common_idx, self.target_column]
-        pred = predictions.loc[common_idx]
+        actual, pred = self._match_predictions(predictions)
 
         if len(actual) == 0:
             logger.warning("No valid data for residual analysis")

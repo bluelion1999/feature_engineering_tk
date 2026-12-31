@@ -13,6 +13,8 @@ import logging
 from typing import List, Optional
 from scipy import stats
 
+from ..exceptions import InvalidMethodError
+from ..utils import validate_columns
 # Configure logging
 logger = logging.getLogger(__name__)
 
@@ -127,7 +129,14 @@ class VisualizationMixin:
 
         Returns:
             matplotlib.figure.Figure: The figure object, or None if not classification
+
+        Raises:
+            InvalidMethodError: If plot_type is not recognized
         """
+        plot_types = ['box', 'violin', 'hist']
+        if plot_type not in plot_types:
+            raise InvalidMethodError(plot_type, plot_types)
+
         if self.task != 'classification':
             logger.warning("plot_feature_by_class() is only available for classification tasks")
             return None
@@ -145,9 +154,14 @@ class VisualizationMixin:
             sns.violinplot(data=self.df, x=self.target_column, y=feature, ax=ax)
             ax.set_title(f'Violin Plot: {feature} by {self.target_column}')
         elif plot_type == 'hist':
-            for cls in sorted(self.df[self.target_column].dropna().unique()):
-                class_data = self.df[self.df[self.target_column] == cls][feature].dropna()
-                ax.hist(class_data, alpha=0.5, label=f'Class {cls}', bins=20)
+            known = self.df[[feature, self.target_column]].dropna()
+            bins = 20
+            if pd.api.types.is_numeric_dtype(known[feature]) and len(known):
+                # The same bins for every class, so that bar heights can be compared
+                known[feature] = known[feature].astype(float)
+                bins = np.histogram_bin_edges(known[feature], bins=bins)
+            for cls, class_data in known.groupby(self.target_column, observed=True)[feature]:
+                ax.hist(class_data, alpha=0.5, label=f'Class {cls}', bins=bins)
             ax.set_xlabel(feature)
             ax.set_ylabel('Frequency')
             ax.set_title(f'Histogram: {feature} by {self.target_column}')
@@ -186,6 +200,9 @@ class VisualizationMixin:
                 return None
             features = corr_df.head(max_features)['feature'].tolist()
 
+        else:
+            features = validate_columns(self.df, features)
+
         features = features[:max_features]
         n_features = len(features)
 
@@ -204,22 +221,18 @@ class VisualizationMixin:
 
         for idx, feature in enumerate(features):
             ax = axes[idx]
-            valid_idx = self.df[[feature, self.target_column]].dropna().index
-
-            if len(valid_idx) > 0:
-                ax.scatter(self.df.loc[valid_idx, feature],
-                          self.df.loc[valid_idx, self.target_column],
+            known = self.df[[feature, self.target_column]].dropna()
+            if len(known) > 0:
+                ax.scatter(known[feature], known[self.target_column],
                           alpha=0.5)
                 ax.set_xlabel(feature)
                 ax.set_ylabel(self.target_column)
 
                 # Add regression line
                 try:
-                    z = np.polyfit(self.df.loc[valid_idx, feature],
-                                  self.df.loc[valid_idx, self.target_column], 1)
+                    z = np.polyfit(known[feature], known[self.target_column], 1)
                     p = np.poly1d(z)
-                    x_line = np.linspace(self.df.loc[valid_idx, feature].min(),
-                                        self.df.loc[valid_idx, feature].max(), 100)
+                    x_line = np.linspace(known[feature].min(), known[feature].max(), 100)
                     ax.plot(x_line, p(x_line), "r--", alpha=0.8)
                 except Exception as e:
                     logger.debug(f"Could not fit regression line for feature '{feature}': {e}")
@@ -242,20 +255,23 @@ class VisualizationMixin:
         Plot residual analysis (regression only).
 
         Args:
-            predictions: Predicted target values
+            predictions: Predicted target values. A Series is matched by index, and may
+                cover some of the rows. An array or list needs one value per row, or
+                per row with a known target, in the same order.
             figsize: Figure size as (width, height)
             show: If True, display the plot. Default True.
 
         Returns:
             matplotlib.figure.Figure: The figure object, or None if not regression
+
+        Raises:
+            ValidationError: If the predictions can't be matched to the rows
         """
         if self.task != 'regression':
             logger.warning("plot_residuals() is only available for regression tasks")
             return None
 
-        common_idx = self.df[self.target_column].dropna().index.intersection(predictions.index)
-        actual = self.df.loc[common_idx, self.target_column]
-        pred = predictions.loc[common_idx]
+        actual, pred = self._match_predictions(predictions)
         residuals = actual - pred
 
         fig, axes = plt.subplots(1, 2, figsize=figsize)

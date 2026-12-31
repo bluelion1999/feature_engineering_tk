@@ -59,7 +59,11 @@ TEXT_OPERATIONS = ['strip', 'lower', 'upper', 'title', 'remove_punctuation', 're
 # Feature selection
 FEATURES_TO_KEEP = 10
 HIGH_CORRELATION = 0.7
-SELECTION_METHODS = ['variance', 'correlation', 'importance']
+SELECTION_METHODS = ['variance', 'correlation', 'importance', 'permutation']
+CROSS_VALIDATION_FOLDS = 5
+PERMUTATION_REPEATS = 5
+FOREST_TREES = 100
+MIN_THREADED_ROWS = 1000  # Shuffling features in parallel is slower for fewer rows
 
 # Data quality
 ID_MIN_DISTINCT = 20  # A text column with more distinct values than this, and with more than...

@@ -85,6 +85,7 @@ Every option is a parameter named `step__option`. If a step occurs more than onc
 
 | `method` | Keeps | Judges |
 |---|---|---|
+| `permutation` | The `k` whose shuffling hurts predictions for held-out rows most. Fairer than `importance`, but slower. Takes `groups`, as [below](#several-rows-per-customer) | As `importance` |
 | `importance` | The `k` best by random forest. Needs the target | Every column. Dates, identifiers and constant columns can't be scored and are dropped |
 | `correlation` | One of each group of numeric columns that correlate above `threshold` | Numeric columns, the rest stay |
 | `variance` | Columns that vary more than `threshold` | Numeric columns, the rest stay |
@@ -111,6 +112,22 @@ encoded = shops.fit_transform(many, y_train)  # needs the target
 - For a target with three or more classes, you get one column per class. If the classes are numbers, pass `task='classification'`.
 - Missing values count as a category.
 - Use the result for prediction, not for significance tests: p-values of an encoded column are too small.
+
+### Several rows per customer
+
+If a customer has several rows with the same target, the other rows give the answer away, even with `fit_transform()`. Name the column that marks rows which belong together:
+
+```python
+visits = many.assign(customer=np.arange(len(many)) // 4)
+
+grouped = FeaturePipeline([
+    ('target_encode', ['shop'], {'groups': 'customer'}),  # all rows of a customer stay in one fold
+    ('drop', ['customer', 'city', 'plan']),
+])
+grouped.fit_transform(visits, y_train)
+```
+
+The column is only used in training. Split training and test data by customer as well, for example with scikit-learn's `GroupKFold`.
 
 ## Save and load
 
@@ -191,7 +208,7 @@ There are `Impute`, `IndicateMissing`, `CapOutliers`, `Scale`, `Log`, `Sqrt`, `P
 | `onehot` | One column per category | `drop_first` (False); `dummy_na` (False); `prefix`: names by column; `compact` (False): one byte per value |
 | `ordinal` | Number the categories | `categories`: ordered list by column (sorted) |
 | `group_rare` | Replace uncommon categories | `min_share` of the rows (0.01); `other`: their new name (`'other'`) |
-| `target_encode` | Average target of the category | `smoothing` (10); `folds` (5); `task`: auto, classification, regression (auto); `random_state` (42) |
+| `target_encode` | Average target of the category | `smoothing` (10); `folds` (5); `task`: auto, classification, regression (auto); `random_state` (42); `groups` (none) |
 | `frequency_encode` | Share of the training rows with the category | None |
 | `clean_text` | Make spelling consistent, so `'NYC '` and `'nyc'` are one category | `operations`: strip, lower, upper, title, remove_punctuation, remove_digits, remove_extra_spaces (strip, lower) |
 | `scale` | Put columns on a common scale | `method`: standard, minmax, robust (standard) |
@@ -203,7 +220,7 @@ There are `Impute`, `IndicateMissing`, `CapOutliers`, `Scale`, `Log`, `Sqrt`, `P
 | `aggregate` | Statistics of each row's group | `group_by` (required); `agg_funcs` (mean, std) |
 | `datetime` | Parts of a date | `features`; `format`; `cyclical` (False): sine and cosine of parts that repeat |
 | `flag` | 1 where a condition holds | `condition`: value or function (required); `flag_name` |
-| `select` | Keep the most useful columns | `method`: importance, correlation, variance (importance); `k` (10); `threshold` (0.7 for correlation, 0 for variance); `task`: auto, classification, regression (auto); `random_state` (42) |
+| `select` | Keep the most useful columns | `method`: importance, permutation, correlation, variance (importance); `k` (10); `threshold` (0.7 for correlation, 0 for variance); `task`: auto, classification, regression (auto); `random_state` (42); `groups` (none), for permutation |
 | `drop` | Remove columns | None |
 
 - `power` uses the Yeo-Johnson transformation. Put a `scale` step before it for columns far from 0, such as years.

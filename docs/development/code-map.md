@@ -36,6 +36,7 @@ graph TD
     feature_engineering --> _encoders
     feature_engineering --> _operations
     feature_engineering --> transformers
+    feature_selection --> _operations
     pipeline --> _pipeline_steps
     pipeline --> transformers
     preprocessing --> _operations
@@ -88,5 +89,6 @@ Look here before writing a helper.
 | `zscore_limits()` | `_operations` | `preprocessing`, `transformers` |
 | `missing_indicator()` | `_operations` | `preprocessing`, `transformers` |
 | `aggregation_name()` | `_operations` | `feature_engineering`, `transformers` |
+| `assign_folds()` | `_operations` | `feature_selection`, `transformers` |
 | `_shapiro()` | `statistical_utils` | `target_analyzer/core`, `target_analyzer/statistical` |
 | `apply_multiple_testing_correction()` | `statistical_utils` | `comparison`, `target_analyzer/statistical`, `target_analyzer/suggestions` |

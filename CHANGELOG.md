@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`compare_datasets()`:** which columns changed between two datasets, such as training data and new data: their values, missing values, categories and types. The verdict needs a change that matters, so tiny shifts in large data raise no alarm.
+- **`FeatureSelector.select_by_permutation()`:** ranks features by how much worse predictions for held-out rows become without them. Unlike forest importance, it doesn't overrate columns with many different values. Also `method='permutation'` in the `select` step.
+- **`groups` in the `target_encode` step:** keeps all rows of one customer or patient in the same fold, so that their other rows can't give away the target. Also in `select_by_permutation()` and the `select` step.
 - **`TargetAnalyzer.compare_groups()`:** which groups differ, and by how much. It follows ANOVA with Tukey's test, Welch's ANOVA with Games-Howell, and Kruskal-Wallis with Dunn's test. The result is an object with `pairs`, `groups`, `to_frame()` and `to_dict()`.
 - **`statistical_utils.compare_pairs()`:** the same three follow-up tests for your own groups.
 

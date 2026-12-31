@@ -374,7 +374,24 @@ Options:
 ## Functions
 
 - **`quick_analysis(df)`**: Perform a quick comprehensive analysis of a dataframe.
+- **`compare_datasets(reference, new, columns=None, alpha=0.05)`**: Find the columns that changed between two datasets, such as training data and new data.
 - **`select_features_auto(df, target_column, task='classification', max_features=20, variance_threshold=0.0, correlation_threshold=0.9, include_categorical=True)`**: Automatically select features using a 3-step pipeline: variance thresholding, correlation filtering, and importance-based selection.
+
+## DatasetComparison
+
+Which columns changed between two datasets, and by how much.
+
+Attributes:
+
+- `reference_rows`: Rows in the first dataset
+- `new_rows`: Rows in the second dataset
+- `table`: One row per comparison, as described in compare_datasets()
+- `missing_columns`: Columns that only the first dataset has
+- `added_columns`: Columns that only the second dataset has
+- `new_categories`: For each text column, the categories that only the second dataset has
+
+- **`to_frame()`**: Get every comparison.
+- **`to_dict()`**: Get everything as plain Python values, for example for JSON.
 
 ## GroupComparison
 

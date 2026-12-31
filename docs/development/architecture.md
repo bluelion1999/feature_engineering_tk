@@ -13,7 +13,7 @@ The [code map](code-map.md) shows how the modules depend on each other and which
 | `statistical_utils.py` | Statistical functions that don't depend on the classes |
 | `comparison.py` | `compare_datasets()`, `find_overlap()`, and the comparison of rows with and without missing values |
 | `data_analysis.py` | `DataAnalyzer`, `quick_analysis()` |
-| `target_analyzer/` | `TargetAnalyzer`, assembled from one mixin per file |
+| `target_analyzer/` | `TargetAnalyzer`, with one module of functions per subject |
 | `preprocessing.py` | `DataPreprocessor`, with its operation history |
 | `time_features.py` | `create_time_features()`: features from earlier rows |
 | `feature_engineering.py` | `FeatureEngineer`, with fitted `encoders` and `scalers` |
@@ -24,7 +24,7 @@ The [code map](code-map.md) shows how the modules depend on each other and which
 | `_encoders.py` | The scikit-learn encoders that `FeatureEngineer` stores |
 | `_pipeline_steps.py` | `STEPS`, the list of all steps, and those that use the other classes, which `transformers.py` can't import |
 
-`target_analyzer/` contains `core.py` (setup, task detection, distributions), `statistical.py` (tests, correlations, mutual information), `quality.py` (data quality, VIF, recommendations), `suggestions.py` (features and models), `visualization.py` and `reporting.py`.
+In `target_analyzer/`, `analyzer.py` holds the class and the documentation of every public method. Each method calls the function with the same name in the module for its subject: `distribution.py`, `statistical.py` (tests, correlations, mutual information), `quality.py` (data quality, VIF, recommendations), `suggestions.py` (features and models), `visualization.py` or `reporting.py`. Those functions get the analyzer as their first argument. `report.py` describes a report once and writes it as Markdown and HTML. `suggested_pipeline.py` turns suggestions into pipeline steps.
 
 ## Where logic belongs
 

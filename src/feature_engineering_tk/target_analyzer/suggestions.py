@@ -1,11 +1,7 @@
-"""
-Feature engineering and model suggestion mixins for TargetAnalyzer.
-
-Contains methods for suggesting feature transformations and ML models.
-"""
+"""Suggestions for features and models."""
 
 import logging
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -16,7 +12,6 @@ from .._columns import countable, is_date, to_floats
 from .._operations import DATETIME_PARTS
 from ..constants import (
     ALPHA,
-    CROSS_VALIDATION_FOLDS,
     HIGH_CARDINALITY_RATIO,
     LARGE_DATASET_ROWS,
     LOW_CARDINALITY,
@@ -30,6 +25,9 @@ from ..pipeline import FeaturePipeline
 from ..transformers import Power
 from ..utils import check_whole_number, get_feature_columns, get_numeric_columns
 from .suggested_pipeline import keep_helpful, order_steps, without_information
+
+if TYPE_CHECKING:
+    from .analyzer import TargetAnalyzer
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -138,460 +136,394 @@ def _changing_parts(dates: pd.Series) -> List[str]:
     return [part for part in SUGGESTED_DATE_PARTS if DATETIME_PARTS[part](dates).nunique() > 1]
 
 
-class SuggestionsMixin:
-    """
-    Mixin providing feature engineering and model suggestions for TargetAnalyzer.
+def suggest_feature_engineering(analyzer: 'TargetAnalyzer',
+                                grouped: bool) -> Union[List[Dict[str, Any]], Dict[str, Any]]:
+    """Analyze features and generate intelligent feature engineering suggestions."""
+    suggestions = []
 
-    Requires: self.df, self.target_column, self.task,
-              self.NONLINEAR_IMPROVEMENT_THRESHOLD, self.CURVATURE_ALPHA,
-              self.analyze_feature_correlations, self.analyze_feature_target_relationship,
-              self.get_task_info, self.get_class_imbalance_info, self.analyze_target_distribution
-    """
+    def suggest(kind: str, feature: Any, suggestion: str, reason: str, priority: str, step: Optional[Tuple]) -> None:
+        category, effort = SUGGESTION_KINDS[kind]
+        suggestions.append({'feature': feature, 'suggestion': suggestion, 'reason': reason, 'priority': priority,
+                            'effort': effort, 'category': category, 'step': step})
 
-    def suggest_feature_engineering(self, grouped: bool = False) -> Union[List[Dict[str, Any]], Dict[str, Any]]:
-        """
-        Analyze features and generate intelligent feature engineering suggestions.
+    features = get_feature_columns(analyzer.df, exclude_columns=[analyzer.target_column], numeric_only=False)
+    numeric_features = get_numeric_columns(analyzer.df, columns=features)
+    categorical_features = [col for col in features if col not in numeric_features]
 
-        Provides actionable recommendations for:
-        - Transformations (log, sqrt, polynomial)
-        - Scaling strategies
-        - Encoding approaches for categorical features
-        - Interaction terms
-        - Binning strategies
-        - Dates and identifiers
+    # 1. Analyze numeric features for transformations
+    for feature in numeric_features:
+        col_data = analyzer.df[feature].dropna()
+        if len(col_data) < 10:
+            continue
 
-        Args:
-            grouped: If True, returns structured dict with suggestions grouped by category.
-                    If False (default), returns flat list for backward compatibility.
+        # Check skewness
+        skewness = col_data.skew()
+        if abs(skewness) > 1.0:
+            direction = "right" if skewness > 0 else "left"
+            transform = "log or sqrt" if skewness > 0 else "square or exponential"
+            suggest('transform', feature, f'Apply {transform} transformation',
+                    f'Feature is {direction}-skewed (skewness={skewness:.2f})',
+                    'high' if abs(skewness) > 2 else 'medium', _power_step(col_data))
 
-        Returns:
-            If grouped=False: List of dicts with 'feature', 'suggestion', 'reason',
-                             'priority', 'effort', 'category' and 'step' keys. 'step' is
-                             the FeaturePipeline step that does it, or None
-            If grouped=True: Dict with 'summary', 'quick_wins', 'by_category', and
-                            'all_suggestions' keys
-        """
-        suggestions = []
+        # Check for non-linear relationships with target (regression only)
+        if analyzer.task == 'regression':
+            fit = _curvature(analyzer.df[feature], analyzer.df[analyzer.target_column])
+            if (fit is not None and fit['pvalue'] < analyzer.CURVATURE_ALPHA and
+                    fit['quadratic_r2'] > fit['linear_r2'] * analyzer.NONLINEAR_IMPROVEMENT_THRESHOLD):
+                suggest('polynomial', feature, 'Create polynomial features (squared, cubed)',
+                        f"Non-linear relationship detected (R² {fit['quadratic_r2']:.3f} with a squared "
+                        f"term, {fit['linear_r2']:.3f} without)",
+                        'high', ('polynomial', [feature]))
 
-        def suggest(kind: str, feature: Any, suggestion: str, reason: str, priority: str, step: Optional[Tuple]) -> None:
-            category, effort = SUGGESTION_KINDS[kind]
-            suggestions.append({'feature': feature, 'suggestion': suggestion, 'reason': reason, 'priority': priority,
-                                'effort': effort, 'category': category, 'step': step})
+        # Check range for scaling recommendation
+        min_val, max_val = col_data.min(), col_data.max()
+        value_range = max_val - min_val
 
-        features = get_feature_columns(self.df, exclude_columns=[self.target_column], numeric_only=False)
-        numeric_features = get_numeric_columns(self.df, columns=features)
-        categorical_features = [col for col in features if col not in numeric_features]
+        if value_range > 100:
+            suggest('scale', feature, 'Apply StandardScaler or MinMaxScaler',
+                    f'Large value range ({min_val:.1f} to {max_val:.1f})',
+                    'medium', ('scale', [feature]))
 
-        # 1. Analyze numeric features for transformations
-        for feature in numeric_features:
-            col_data = self.df[feature].dropna()
-            if len(col_data) < 10:
-                continue
+    # 2. Analyze categorical features
+    for feature in categorical_features:
+        col_data = analyzer.df[feature].dropna()
+        if len(col_data) == 0:
+            continue
 
-            # Check skewness
-            skewness = col_data.skew()
-            if abs(skewness) > 1.0:
-                direction = "right" if skewness > 0 else "left"
-                transform = "log or sqrt" if skewness > 0 else "square or exponential"
-                suggest('transform', feature, f'Apply {transform} transformation',
-                        f'Feature is {direction}-skewed (skewness={skewness:.2f})',
-                        'high' if abs(skewness) > 2 else 'medium', _power_step(col_data))
-
-            # Check for non-linear relationships with target (regression only)
-            if self.task == 'regression':
-                fit = _curvature(self.df[feature], self.df[self.target_column])
-                if (fit is not None and fit['pvalue'] < self.CURVATURE_ALPHA and
-                        fit['quadratic_r2'] > fit['linear_r2'] * self.NONLINEAR_IMPROVEMENT_THRESHOLD):
-                    suggest('polynomial', feature, 'Create polynomial features (squared, cubed)',
-                            f"Non-linear relationship detected (R² {fit['quadratic_r2']:.3f} with a squared "
-                            f"term, {fit['linear_r2']:.3f} without)",
-                            'high', ('polynomial', [feature]))
-
-            # Check range for scaling recommendation
-            min_val, max_val = col_data.min(), col_data.max()
-            value_range = max_val - min_val
-
-            if value_range > 100:
-                suggest('scale', feature, 'Apply StandardScaler or MinMaxScaler',
-                        f'Large value range ({min_val:.1f} to {max_val:.1f})',
-                        'medium', ('scale', [feature]))
-
-        # 2. Analyze categorical features
-        for feature in categorical_features:
-            col_data = self.df[feature].dropna()
-            if len(col_data) == 0:
-                continue
-
-            if is_date(col_data):
-                parts = _changing_parts(col_data)
-                if parts:
-                    suggest('datetime', feature, 'Create features from parts of the date',
-                            f"Models can't use dates. These parts differ between rows: {', '.join(parts)}",
-                            'high', ('datetime', [feature], {'features': parts}))
-                else:
-                    suggest('drop', feature, 'Drop',
-                            "Models can't use dates, and these all have the same year, month, day and hour",
-                            'high', ('drop', [feature]))
-                continue
-
-            cardinality = countable(col_data).nunique()
-            if cardinality > MEDIUM_CARDINALITY and cardinality >= HIGH_CARDINALITY_RATIO * len(col_data):
-                suggest('drop', feature, 'Drop, or extract parts that repeat',
-                        f'Almost every row has its own value ({cardinality} unique values), as in an identifier',
+        if is_date(col_data):
+            parts = _changing_parts(col_data)
+            if parts:
+                suggest('datetime', feature, 'Create features from parts of the date',
+                        f"Models can't use dates. These parts differ between rows: {', '.join(parts)}",
+                        'high', ('datetime', [feature], {'features': parts}))
+            else:
+                suggest('drop', feature, 'Drop',
+                        "Models can't use dates, and these all have the same year, month, day and hour",
                         'high', ('drop', [feature]))
-                continue
+            continue
 
-            if cardinality <= LOW_CARDINALITY:
-                suggest('onehot', feature, 'One-hot encode',
-                        f'Low cardinality ({cardinality} unique values)',
-                        'high', ('onehot', [feature]))
-            elif cardinality <= MEDIUM_CARDINALITY:
-                suggest('target_encode', feature, 'Target encode or ordinal encode',
-                        f'Medium cardinality ({cardinality} unique values)',
-                        'medium', ('target_encode', [feature], {'task': self.task}))
-            else:
-                suggest('target_encode', feature, 'Target encode or group rare categories',
-                        f'High cardinality ({cardinality} unique values)',
-                        'high', ('target_encode', [feature], {'task': self.task}))
+        cardinality = countable(col_data).nunique()
+        if cardinality > MEDIUM_CARDINALITY and cardinality >= HIGH_CARDINALITY_RATIO * len(col_data):
+            suggest('drop', feature, 'Drop, or extract parts that repeat',
+                    f'Almost every row has its own value ({cardinality} unique values), as in an identifier',
+                    'high', ('drop', [feature]))
+            continue
 
-        # 3. Interaction terms (top correlated features)
-        if len(numeric_features) >= 2 and self.task == 'regression':
-            corr_df = self.analyze_feature_correlations(method='pearson')
-            if not corr_df.empty:
-                related = statistical_utils.apply_multiple_testing_correction(corr_df['pvalue'].to_numpy())['reject']
-                top_features = corr_df[related].head(2)['feature'].tolist()
-                if len(top_features) >= 2:
-                    suggest('interaction', ', '.join(map(str, top_features)),
-                            'Create interaction terms (multiplication, ratios)',
-                            'Both features are significantly correlated with the target',
-                            'medium', ('polynomial', top_features, {'interaction_only': True}))
-
-        # 4. Binning, for features whose ranges separate the classes although their averages don't
-        if self.task == 'classification' and len(numeric_features) > 0:
-            relationships = self.analyze_feature_target_relationship(feature_columns=numeric_features)
-            if not relationships.empty:
-                same_average = relationships[relationships['pvalue'] > ALPHA]['feature'].tolist()
-                pvalues = pd.Series({feature: _binned_pvalue(self.df[feature], self.df[self.target_column])
-                                     for feature in same_average}, dtype=float).dropna()
-                if len(pvalues):
-                    useful = statistical_utils.apply_multiple_testing_correction(
-                        pvalues.to_numpy(), alpha=self.BINNING_ALPHA)['reject']
-                    for feature in pvalues[useful].sort_values(kind='stable').index[:3]:
-                        suggest('bin', feature, 'Bin into categorical groups',
-                                'The classes have similar averages but are spread differently across its range',
-                                'low', ('bin', [feature]))
-
-        # 5. Missing value patterns
-        missing_info = self.df[features].isnull().sum()
-        features_with_missing = missing_info[missing_info > 0].index.tolist()
-
-        for feature in features_with_missing:
-            missing_pct = (missing_info[feature] / len(self.df)) * 100
-            if missing_pct > 5:
-                suggest('indicate_missing', feature, 'Create missing indicator flag',
-                        f'{missing_pct:.1f}% missing - missingness may be informative',
-                        'medium' if missing_pct > 20 else 'low', ('indicate_missing', [feature]))
-
-        # Sort by priority
-        priority_order = {'high': 0, 'medium': 1, 'low': 2}
-        suggestions.sort(key=lambda x: priority_order[x['priority']])
-
-        logger.info(f"Generated {len(suggestions)} feature engineering suggestions")
-
-        # Return flat list for backward compatibility
-        if not grouped:
-            return suggestions
-
-        # Build grouped response
-        quick_wins = [s for s in suggestions
-                      if s['effort'] in ['minimal', 'low'] and s['priority'] in ['high', 'medium']]
-
-        by_category = {}
-        for sugg in suggestions:
-            cat = sugg['category']
-            if cat not in by_category:
-                by_category[cat] = []
-            by_category[cat].append(sugg)
-
-        return {
-            'summary': {
-                'total_suggestions': len(suggestions),
-                'high_priority': len([s for s in suggestions if s['priority'] == 'high']),
-                'medium_priority': len([s for s in suggestions if s['priority'] == 'medium']),
-                'low_priority': len([s for s in suggestions if s['priority'] == 'low']),
-                'quick_wins': len(quick_wins)
-            },
-            'quick_wins': quick_wins[:5],  # Top 5 quick wins
-            'by_category': by_category,
-            'all_suggestions': suggestions
-        }
-
-    def suggest_pipeline(self, check: bool = False, folds: int = CROSS_VALIDATION_FOLDS) -> FeaturePipeline:
-        """
-        Turn the suggestions into a FeaturePipeline that you can edit and fit.
-
-        The result has only numbers and no missing values, so any model can use it. Besides
-        the suggestions, it fills missing numbers and drops columns with only one value.
-
-        Args:
-            check: If True, keep missing value flags, transformations, polynomials, interactions
-                and bins only if they improve a linear model's predictions in cross-validation.
-                Other models, such as random forests, may benefit from other steps
-            folds: Number of cross-validation folds for check
-
-        Returns:
-            FeaturePipeline that isn't fitted yet. Its steps attribute is a list to change as you like
-
-        Raises:
-            ValidationError: If there are no features, or too few rows for check
-
-        Example:
-            >>> pipeline = TargetAnalyzer(train, 'churned').suggest_pipeline()
-            >>> X_train = pipeline.fit_transform(train.drop(columns='churned'), train['churned'])
-        """
-        check_whole_number('folds', folds, 2)
-        X = self.df.drop(columns=self.target_column)
-        if X.columns.empty:
-            raise ValidationError("There is no feature to build a pipeline for, only the target")
-        useless = without_information(X)
-        empty = [column for column in useless if X[column].isna().all()]
-        specs = [suggestion['step'] for suggestion in self.suggest_feature_engineering() if suggestion['step']]
-        # Whether a value is known can matter even if all known values are the same
-        specs = [spec for spec in specs if not set(spec[1]) & set(empty if spec[0] == 'indicate_missing' else useless)]
-        if useless:
-            specs.append(('drop', useless))
-        if check:
-            specs = keep_helpful(specs, X, self.df[self.target_column], self.task, folds)
-        return FeaturePipeline(order_steps(specs))
-
-    def _get_model_attributes(self, model_name: str) -> Dict[str, str]:
-        """Get training speed, memory, and interpretability for a model."""
-        attributes = {
-            'Random Forest': {'speed': 'fast', 'memory': 'moderate', 'interpretability': 'medium'},
-            'XGBoost': {'speed': 'moderate', 'memory': 'moderate', 'interpretability': 'low'},
-            'LightGBM': {'speed': 'fast', 'memory': 'low', 'interpretability': 'low'},
-            'Logistic Regression': {'speed': 'fast', 'memory': 'low', 'interpretability': 'high'},
-            'Linear Regression': {'speed': 'fast', 'memory': 'low', 'interpretability': 'high'},
-            'Ridge': {'speed': 'fast', 'memory': 'low', 'interpretability': 'high'},
-            'Lasso': {'speed': 'fast', 'memory': 'low', 'interpretability': 'high'},
-            'SVM': {'speed': 'slow', 'memory': 'high', 'interpretability': 'low'},
-            'Neural Network': {'speed': 'slow', 'memory': 'high', 'interpretability': 'low'},
-            'Huber': {'speed': 'fast', 'memory': 'low', 'interpretability': 'high'},
-        }
-        for key, attrs in attributes.items():
-            if key in model_name:
-                return attrs
-        return {'speed': 'moderate', 'memory': 'moderate', 'interpretability': 'medium'}
-
-    def recommend_models(self, detailed: bool = False) -> Union[List[Dict[str, Any]], Dict[str, Any]]:
-        """
-        Recommend ML algorithms based on data characteristics and task type.
-
-        Analyzes:
-        - Task type (classification/regression)
-        - Dataset size and dimensionality
-        - Class imbalance (classification)
-        - Feature relationships (linear/non-linear)
-        - Target distribution (regression)
-
-        Args:
-            detailed: If True, returns structured dict with summary and comparison.
-                     If False (default), returns flat list for backward compatibility.
-
-        Returns:
-            If detailed=False: List of dicts with 'model', 'reason', 'priority',
-                              'considerations', 'speed', 'memory', 'interpretability' keys
-            If detailed=True: Dict with 'summary', 'comparison', and 'recommendations' keys
-        """
-        recommendations = []
-        n_samples, n_features = len(self.df), len(self.df.columns) - 1
-        task_info = self.get_task_info()
-
-        # Dataset size categories
-        is_small = n_samples < SMALL_DATASET_ROWS
-        is_large = n_samples > LARGE_DATASET_ROWS
-        is_high_dim = n_features > MANY_FEATURES
-
-        # Determine dataset size label
-        if is_small:
-            dataset_size = 'small'
-        elif is_large:
-            dataset_size = 'large'
+        if cardinality <= LOW_CARDINALITY:
+            suggest('onehot', feature, 'One-hot encode',
+                    f'Low cardinality ({cardinality} unique values)',
+                    'high', ('onehot', [feature]))
+        elif cardinality <= MEDIUM_CARDINALITY:
+            suggest('target_encode', feature, 'Target encode or ordinal encode',
+                    f'Medium cardinality ({cardinality} unique values)',
+                    'medium', ('target_encode', [feature], {'task': analyzer.task}))
         else:
-            dataset_size = 'medium'
+            suggest('target_encode', feature, 'Target encode or group rare categories',
+                    f'High cardinality ({cardinality} unique values)',
+                    'high', ('target_encode', [feature], {'task': analyzer.task}))
 
-        if self.task == 'classification':
-            imbalance_info = self.get_class_imbalance_info()
-            is_imbalanced = not imbalance_info.get('is_balanced', True)  # empty if no target value is known
-            is_binary = task_info.get('class_count', 0) == 2
+    # 3. Interaction terms (top correlated features)
+    if len(numeric_features) >= 2 and analyzer.task == 'regression':
+        corr_df = analyzer.analyze_feature_correlations(method='pearson')
+        if not corr_df.empty:
+            related = statistical_utils.apply_multiple_testing_correction(corr_df['pvalue'].to_numpy())['reject']
+            top_features = corr_df[related].head(2)['feature'].tolist()
+            if len(top_features) >= 2:
+                suggest('interaction', ', '.join(map(str, top_features)),
+                        'Create interaction terms (multiplication, ratios)',
+                        'Both features are significantly correlated with the target',
+                        'medium', ('polynomial', top_features, {'interaction_only': True}))
 
-            # Tree-based models
-            if is_imbalanced:
-                recommendations.append({
-                    'model': 'Random Forest with class_weight="balanced"',
-                    'reason': 'Handles class imbalance well, robust to outliers, good baseline',
-                    'priority': 'high',
-                    'considerations': 'May overfit on small datasets. Tune max_depth and min_samples_split.'
-                })
+    # 4. Binning, for features whose ranges separate the classes although their averages don't
+    if analyzer.task == 'classification' and len(numeric_features) > 0:
+        relationships = analyzer.analyze_feature_target_relationship(feature_columns=numeric_features)
+        if not relationships.empty:
+            same_average = relationships[relationships['pvalue'] > ALPHA]['feature'].tolist()
+            pvalues = pd.Series({feature: _binned_pvalue(analyzer.df[feature], analyzer.df[analyzer.target_column])
+                                 for feature in same_average}, dtype=float).dropna()
+            if len(pvalues):
+                useful = statistical_utils.apply_multiple_testing_correction(
+                    pvalues.to_numpy(), alpha=analyzer.BINNING_ALPHA)['reject']
+                for feature in pvalues[useful].sort_values(kind='stable').index[:3]:
+                    suggest('bin', feature, 'Bin into categorical groups',
+                            'The classes have similar averages but are spread differently across its range',
+                            'low', ('bin', [feature]))
 
-                recommendations.append({
-                    'model': 'XGBoost with scale_pos_weight',
-                    'reason': f'Excellent for imbalanced data (ratio: {imbalance_info["imbalance_ratio"]:.1f}:1), high performance',
-                    'priority': 'high',
-                    'considerations': 'Tune learning_rate, max_depth. Can be slower to train.'
-                })
-            else:
-                recommendations.append({
-                    'model': 'Random Forest',
-                    'reason': 'Balanced classes, robust ensemble method, good feature importance',
-                    'priority': 'high',
-                    'considerations': 'Fast training, handles non-linear relationships well.'
-                })
+    # 5. Missing value patterns
+    missing_info = analyzer.df[features].isnull().sum()
+    features_with_missing = missing_info[missing_info > 0].index.tolist()
 
-            # Logistic Regression
-            if not is_high_dim or n_samples > n_features * 10:
-                penalty = 'l1 or l2' if is_high_dim else 'l2'
-                recommendations.append({
-                    'model': f'Logistic Regression (penalty={penalty})',
-                    'reason': 'Fast, interpretable, good for linear relationships',
-                    'priority': 'medium',
-                    'considerations': f'Requires feature scaling. Good baseline for {"binary" if is_binary else "multiclass"} classification.'
-                })
+    for feature in features_with_missing:
+        missing_pct = (missing_info[feature] / len(analyzer.df)) * 100
+        if missing_pct > 5:
+            suggest('indicate_missing', feature, 'Create missing indicator flag',
+                    f'{missing_pct:.1f}% missing - missingness may be informative',
+                    'medium' if missing_pct > 20 else 'low', ('indicate_missing', [feature]))
 
-            # SVM (for small-medium datasets)
-            if is_small:
-                recommendations.append({
-                    'model': 'Support Vector Machine (SVM)',
-                    'reason': 'Effective for small datasets with clear margin of separation',
-                    'priority': 'medium',
-                    'considerations': 'Sensitive to scaling. Try RBF kernel for non-linear boundaries.'
-                })
+    # Sort by priority
+    priority_order = {'high': 0, 'medium': 1, 'low': 2}
+    suggestions.sort(key=lambda x: priority_order[x['priority']])
 
-            # Neural Networks (for large datasets)
-            if is_large and not is_high_dim:
-                recommendations.append({
-                    'model': 'Neural Network (MLP)',
-                    'reason': f'Large dataset ({n_samples} samples) can leverage deep learning',
-                    'priority': 'medium',
-                    'considerations': 'Requires careful tuning, feature scaling, and regularization.'
-                })
+    logger.info(f"Generated {len(suggestions)} feature engineering suggestions")
 
-            # Gradient Boosting
+    # Return flat list for backward compatibility
+    if not grouped:
+        return suggestions
+
+    # Build grouped response
+    quick_wins = [s for s in suggestions
+                  if s['effort'] in ['minimal', 'low'] and s['priority'] in ['high', 'medium']]
+
+    by_category = {}
+    for sugg in suggestions:
+        cat = sugg['category']
+        if cat not in by_category:
+            by_category[cat] = []
+        by_category[cat].append(sugg)
+
+    return {
+        'summary': {
+            'total_suggestions': len(suggestions),
+            'high_priority': len([s for s in suggestions if s['priority'] == 'high']),
+            'medium_priority': len([s for s in suggestions if s['priority'] == 'medium']),
+            'low_priority': len([s for s in suggestions if s['priority'] == 'low']),
+            'quick_wins': len(quick_wins)
+        },
+        'quick_wins': quick_wins[:5],  # Top 5 quick wins
+        'by_category': by_category,
+        'all_suggestions': suggestions
+    }
+
+
+def suggest_pipeline(analyzer: 'TargetAnalyzer', check: bool, folds: int) -> FeaturePipeline:
+    """Turn the suggestions into a FeaturePipeline that you can edit and fit."""
+    check_whole_number('folds', folds, 2)
+    X = analyzer.df.drop(columns=analyzer.target_column)
+    if X.columns.empty:
+        raise ValidationError("There is no feature to build a pipeline for, only the target")
+    useless = without_information(X)
+    empty = [column for column in useless if X[column].isna().all()]
+    specs = [suggestion['step'] for suggestion in analyzer.suggest_feature_engineering() if suggestion['step']]
+    # Whether a value is known can matter even if all known values are the same
+    specs = [spec for spec in specs if not set(spec[1]) & set(empty if spec[0] == 'indicate_missing' else useless)]
+    if useless:
+        specs.append(('drop', useless))
+    if check:
+        specs = keep_helpful(specs, X, analyzer.df[analyzer.target_column], analyzer.task, folds)
+    return FeaturePipeline(order_steps(specs))
+
+
+def _get_model_attributes(model_name: str) -> Dict[str, str]:
+    """Get training speed, memory, and interpretability for a model."""
+    attributes = {
+        'Random Forest': {'speed': 'fast', 'memory': 'moderate', 'interpretability': 'medium'},
+        'XGBoost': {'speed': 'moderate', 'memory': 'moderate', 'interpretability': 'low'},
+        'LightGBM': {'speed': 'fast', 'memory': 'low', 'interpretability': 'low'},
+        'Logistic Regression': {'speed': 'fast', 'memory': 'low', 'interpretability': 'high'},
+        'Linear Regression': {'speed': 'fast', 'memory': 'low', 'interpretability': 'high'},
+        'Ridge': {'speed': 'fast', 'memory': 'low', 'interpretability': 'high'},
+        'Lasso': {'speed': 'fast', 'memory': 'low', 'interpretability': 'high'},
+        'SVM': {'speed': 'slow', 'memory': 'high', 'interpretability': 'low'},
+        'Neural Network': {'speed': 'slow', 'memory': 'high', 'interpretability': 'low'},
+        'Huber': {'speed': 'fast', 'memory': 'low', 'interpretability': 'high'},
+    }
+    for key, attrs in attributes.items():
+        if key in model_name:
+            return attrs
+    return {'speed': 'moderate', 'memory': 'moderate', 'interpretability': 'medium'}
+
+
+def recommend_models(analyzer: 'TargetAnalyzer', detailed: bool) -> Union[List[Dict[str, Any]], Dict[str, Any]]:
+    """Recommend ML algorithms based on data characteristics and task type."""
+    recommendations = []
+    n_samples, n_features = len(analyzer.df), len(analyzer.df.columns) - 1
+    task_info = analyzer.get_task_info()
+
+    # Dataset size categories
+    is_small = n_samples < SMALL_DATASET_ROWS
+    is_large = n_samples > LARGE_DATASET_ROWS
+    is_high_dim = n_features > MANY_FEATURES
+
+    # Determine dataset size label
+    if is_small:
+        dataset_size = 'small'
+    elif is_large:
+        dataset_size = 'large'
+    else:
+        dataset_size = 'medium'
+
+    if analyzer.task == 'classification':
+        imbalance_info = analyzer.get_class_imbalance_info()
+        is_imbalanced = not imbalance_info.get('is_balanced', True)  # empty if no target value is known
+        is_binary = task_info.get('class_count', 0) == 2
+
+        # Tree-based models
+        if is_imbalanced:
             recommendations.append({
-                'model': 'LightGBM',
-                'reason': 'Fast, memory efficient, handles categorical features natively',
-                'priority': 'high' if is_large else 'medium',
-                'considerations': 'Excellent speed/performance trade-off. Good default parameters.'
-            })
-
-        else:  # Regression
-            target_dist = self.analyze_target_distribution()
-            has_outliers = target_dist.get('has_outliers', False)
-
-            # Tree-based models
-            recommendations.append({
-                'model': 'Random Forest Regressor',
-                'reason': 'Robust baseline, handles non-linear relationships, feature importance',
+                'model': 'Random Forest with class_weight="balanced"',
+                'reason': 'Handles class imbalance well, robust to outliers, good baseline',
                 'priority': 'high',
-                'considerations': 'Good starting point. Tune n_estimators and max_depth.'
+                'considerations': 'May overfit on small datasets. Tune max_depth and min_samples_split.'
             })
 
             recommendations.append({
-                'model': 'XGBoost Regressor',
-                'reason': 'High performance, handles complex patterns',
+                'model': 'XGBoost with scale_pos_weight',
+                'reason': f'Excellent for imbalanced data (ratio: {imbalance_info["imbalance_ratio"]:.1f}:1), high performance',
                 'priority': 'high',
-                'considerations': 'Often wins competitions. Tune learning_rate, max_depth, subsample.'
+                'considerations': 'Tune learning_rate, max_depth. Can be slower to train.'
             })
-
-            # Linear models
-            if has_outliers:
-                recommendations.append({
-                    'model': 'Huber Regressor',
-                    'reason': 'Target has outliers (IQR method), robust to outliers',
-                    'priority': 'medium',
-                    'considerations': 'More robust than Linear Regression for noisy data.'
-                })
-            else:
-                if is_high_dim:
-                    recommendations.append({
-                        'model': 'Ridge or Lasso Regression',
-                        'reason': f'High dimensional ({n_features} features), regularization prevents overfitting',
-                        'priority': 'medium',
-                        'considerations': 'Use Ridge for correlated features, Lasso for feature selection.'
-                    })
-                else:
-                    recommendations.append({
-                        'model': 'Linear Regression',
-                        'reason': 'Simple, interpretable, good baseline',
-                        'priority': 'medium',
-                        'considerations': 'Fast training. Check residuals for linearity assumption.'
-                    })
-
-            # Gradient Boosting
+        else:
             recommendations.append({
-                'model': 'LightGBM Regressor',
-                'reason': 'Fast training, excellent performance',
-                'priority': 'high' if is_large else 'medium',
-                'considerations': 'Great speed/accuracy balance. Handle categorical features automatically.'
+                'model': 'Random Forest',
+                'reason': 'Balanced classes, robust ensemble method, good feature importance',
+                'priority': 'high',
+                'considerations': 'Fast training, handles non-linear relationships well.'
             })
 
-            # Neural Networks (for large datasets)
-            if is_large:
-                recommendations.append({
-                    'model': 'Neural Network (MLP Regressor)',
-                    'reason': f'Large dataset ({n_samples} samples) suitable for deep learning',
-                    'priority': 'low',
-                    'considerations': 'Requires scaling, tuning, and more training time.'
-                })
+        # Logistic Regression
+        if not is_high_dim or n_samples > n_features * 10:
+            penalty = 'l1 or l2' if is_high_dim else 'l2'
+            recommendations.append({
+                'model': f'Logistic Regression (penalty={penalty})',
+                'reason': 'Fast, interpretable, good for linear relationships',
+                'priority': 'medium',
+                'considerations': f'Requires feature scaling. Good baseline for {"binary" if is_binary else "multiclass"} classification.'
+            })
 
-        # General recommendations
+        # SVM (for small-medium datasets)
         if is_small:
             recommendations.append({
-                'model': 'Cross-Validation with multiple models',
-                'reason': f'Small dataset ({n_samples} samples) - compare multiple approaches',
-                'priority': 'high',
-                'considerations': 'Use stratified k-fold. Avoid complex models that may overfit.'
+                'model': 'Support Vector Machine (SVM)',
+                'reason': 'Effective for small datasets with clear margin of separation',
+                'priority': 'medium',
+                'considerations': 'Sensitive to scaling. Try RBF kernel for non-linear boundaries.'
             })
 
-        # Add speed, memory, interpretability to each recommendation
-        for rec in recommendations:
-            attrs = self._get_model_attributes(rec['model'])
-            rec['speed'] = attrs['speed']
-            rec['memory'] = attrs['memory']
-            rec['interpretability'] = attrs['interpretability']
+        # Neural Networks (for large datasets)
+        if is_large and not is_high_dim:
+            recommendations.append({
+                'model': 'Neural Network (MLP)',
+                'reason': f'Large dataset ({n_samples} samples) can leverage deep learning',
+                'priority': 'medium',
+                'considerations': 'Requires careful tuning, feature scaling, and regularization.'
+            })
 
-        # Sort by priority
-        priority_order = {'high': 0, 'medium': 1, 'low': 2}
-        recommendations.sort(key=lambda x: priority_order[x['priority']])
+        # Gradient Boosting
+        recommendations.append({
+            'model': 'LightGBM',
+            'reason': 'Fast, memory efficient, handles categorical features natively',
+            'priority': 'high' if is_large else 'medium',
+            'considerations': 'Excellent speed/performance trade-off. Good default parameters.'
+        })
 
-        logger.info(f"Generated {len(recommendations)} model recommendations for {self.task}")
+    else:  # Regression
+        target_dist = analyzer.analyze_target_distribution()
+        has_outliers = target_dist.get('has_outliers', False)
 
-        # Return flat list for backward compatibility
-        if not detailed:
-            return recommendations
+        # Tree-based models
+        recommendations.append({
+            'model': 'Random Forest Regressor',
+            'reason': 'Robust baseline, handles non-linear relationships, feature importance',
+            'priority': 'high',
+            'considerations': 'Good starting point. Tune n_estimators and max_depth.'
+        })
 
-        # Build detailed response
-        # Get top recommendation
-        top_rec = recommendations[0] if recommendations else None
+        recommendations.append({
+            'model': 'XGBoost Regressor',
+            'reason': 'High performance, handles complex patterns',
+            'priority': 'high',
+            'considerations': 'Often wins competitions. Tune learning_rate, max_depth, subsample.'
+        })
 
-        return {
-            'summary': {
-                'task': self.task,
-                'dataset_size': dataset_size,
-                'n_samples': n_samples,
-                'n_features': n_features,
-                'recommended': top_rec['model'] if top_rec else None,
-                'total_recommendations': len(recommendations)
-            },
-            'comparison': [
-                {
-                    'model': rec['model'].split(' with ')[0].split(' (')[0],  # Short name
-                    'speed': rec['speed'],
-                    'memory': rec['memory'],
-                    'interpretability': rec['interpretability'],
-                    'priority': rec['priority']
-                }
-                for rec in recommendations[:5]  # Top 5 for comparison
-            ],
-            'recommendations': recommendations
-        }
+        # Linear models
+        if has_outliers:
+            recommendations.append({
+                'model': 'Huber Regressor',
+                'reason': 'Target has outliers (IQR method), robust to outliers',
+                'priority': 'medium',
+                'considerations': 'More robust than Linear Regression for noisy data.'
+            })
+        else:
+            if is_high_dim:
+                recommendations.append({
+                    'model': 'Ridge or Lasso Regression',
+                    'reason': f'High dimensional ({n_features} features), regularization prevents overfitting',
+                    'priority': 'medium',
+                    'considerations': 'Use Ridge for correlated features, Lasso for feature selection.'
+                })
+            else:
+                recommendations.append({
+                    'model': 'Linear Regression',
+                    'reason': 'Simple, interpretable, good baseline',
+                    'priority': 'medium',
+                    'considerations': 'Fast training. Check residuals for linearity assumption.'
+                })
+
+        # Gradient Boosting
+        recommendations.append({
+            'model': 'LightGBM Regressor',
+            'reason': 'Fast training, excellent performance',
+            'priority': 'high' if is_large else 'medium',
+            'considerations': 'Great speed/accuracy balance. Handle categorical features automatically.'
+        })
+
+        # Neural Networks (for large datasets)
+        if is_large:
+            recommendations.append({
+                'model': 'Neural Network (MLP Regressor)',
+                'reason': f'Large dataset ({n_samples} samples) suitable for deep learning',
+                'priority': 'low',
+                'considerations': 'Requires scaling, tuning, and more training time.'
+            })
+
+    # General recommendations
+    if is_small:
+        recommendations.append({
+            'model': 'Cross-Validation with multiple models',
+            'reason': f'Small dataset ({n_samples} samples) - compare multiple approaches',
+            'priority': 'high',
+            'considerations': 'Use stratified k-fold. Avoid complex models that may overfit.'
+        })
+
+    # Add speed, memory, interpretability to each recommendation
+    for rec in recommendations:
+        attrs = _get_model_attributes(rec['model'])
+        rec['speed'] = attrs['speed']
+        rec['memory'] = attrs['memory']
+        rec['interpretability'] = attrs['interpretability']
+
+    # Sort by priority
+    priority_order = {'high': 0, 'medium': 1, 'low': 2}
+    recommendations.sort(key=lambda x: priority_order[x['priority']])
+
+    logger.info(f"Generated {len(recommendations)} model recommendations for {analyzer.task}")
+
+    # Return flat list for backward compatibility
+    if not detailed:
+        return recommendations
+
+    # Build detailed response
+    # Get top recommendation
+    top_rec = recommendations[0] if recommendations else None
+
+    return {
+        'summary': {
+            'task': analyzer.task,
+            'dataset_size': dataset_size,
+            'n_samples': n_samples,
+            'n_features': n_features,
+            'recommended': top_rec['model'] if top_rec else None,
+            'total_recommendations': len(recommendations)
+        },
+        'comparison': [
+            {
+                'model': rec['model'].split(' with ')[0].split(' (')[0],  # Short name
+                'speed': rec['speed'],
+                'memory': rec['memory'],
+                'interpretability': rec['interpretability'],
+                'priority': rec['priority']
+            }
+            for rec in recommendations[:5]  # Top 5 for comparison
+        ],
+        'recommendations': recommendations
+    }

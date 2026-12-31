@@ -5,15 +5,17 @@ Contains methods for feature-target relationship analysis,
 class-wise statistics, correlations, mutual information, and residual analysis.
 """
 
-import pandas as pd
-import numpy as np
 import logging
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+import pandas as pd
 from scipy import stats
 from scipy.stats import chi2_contingency, f_oneway, pearsonr, spearmanr
 from sklearn.feature_selection import mutual_info_classif, mutual_info_regression
 from sklearn.metrics import r2_score
 
+from .. import statistical_utils
 from ..constants import (
     ALPHA,
     BOOTSTRAP_SAMPLES,
@@ -22,8 +24,9 @@ from ..constants import (
     MIN_GROUP_SIZE,
     MIN_NORMALITY_ROWS,
     NONLINEAR_CORRELATION_GAP,
-    RANDOM_STATE
+    RANDOM_STATE,
 )
+from ..exceptions import InvalidMethodError
 from ..utils import (
     countable,
     effect_size_name,
@@ -31,10 +34,8 @@ from ..utils import (
     get_feature_columns,
     get_numeric_columns,
     is_infinite,
-    validate_columns
+    validate_columns,
 )
-from ..exceptions import InvalidMethodError
-from .. import statistical_utils
 
 # Configure logging
 logger = logging.getLogger(__name__)

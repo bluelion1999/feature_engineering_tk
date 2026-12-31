@@ -1,13 +1,14 @@
-import pandas as pd
-import numpy as np
 import json
 import logging
 import re
 import unicodedata
-from typing import List, Optional, Tuple, Union, Dict, Any, Callable
 from datetime import datetime
 from itertools import takewhile
 from numbers import Number
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+
+import numpy as np
+import pandas as pd
 
 from ._operations import iqr_limits, missing_indicator, zscore_limits
 from .base import FeatureEngineeringBase
@@ -23,26 +24,26 @@ from .constants import (
     PLACEHOLDER_TEXT,
     REPORT_WIDTH,
     TEXT_OPERATIONS,
-    ZSCORE_THRESHOLD
+    ZSCORE_THRESHOLD,
+)
+from .data_analysis import DataAnalyzer
+from .exceptions import (
+    InvalidMethodError,
+    InvalidStrategyError,
+    ValidationError,
 )
 from .utils import (
-    validate_columns,
-    get_numeric_columns,
-    validate_numeric_columns,
-    get_string_columns,
     countable,
+    get_numeric_columns,
+    get_string_columns,
     has_decimals,
     require_list,
     require_single_values,
     to_json_types,
-    value_kind
+    validate_columns,
+    validate_numeric_columns,
+    value_kind,
 )
-from .exceptions import (
-    ValidationError,
-    InvalidStrategyError,
-    InvalidMethodError,
-)
-from .data_analysis import DataAnalyzer
 
 # Configure logging
 logger = logging.getLogger(__name__)

@@ -1,7 +1,7 @@
-# Feature Engineering Toolkit v3.2.1
+# Feature Engineering Toolkit
 
 [![PyPI version](https://badge.fury.io/py/feature-engineering-tk.svg)](https://badge.fury.io/py/feature-engineering-tk)
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 Go from a raw pandas DataFrame to features ready for machine learning. The toolkit explores your data, tests which features matter, cleans and transforms columns, and selects the ones worth keeping.

@@ -22,13 +22,14 @@ Key Functions:
     - bootstrap_ci: Bootstrap confidence interval for any statistic
 """
 
+import logging
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+
 import numpy as np
 import pandas as pd
 from scipy import stats
 from statsmodels.stats.multitest import multipletests
 from statsmodels.stats.oneway import anova_oneway
-from typing import Dict, List, Sequence, Tuple, Union, Callable, Optional, Any
-import logging
 
 from .constants import (
     ALPHA,
@@ -42,7 +43,7 @@ from .constants import (
     MIN_GROUP_SIZE,
     MIN_NORMALITY_ROWS,
     RANDOM_STATE,
-    VARIANCE_EXPLAINED_LIMITS
+    VARIANCE_EXPLAINED_LIMITS,
 )
 from .exceptions import DataTypeError, InsufficientDataError
 from .utils import effect_size_name

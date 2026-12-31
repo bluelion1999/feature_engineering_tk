@@ -104,7 +104,7 @@ EOF
   checklist items unchecked without a stated reason.
 - Target `master` unless explicitly coordinating a multi-PR release branch.
 - Let CI run (`.github/workflows/ci.yml`): test matrix across Python
-  3.8–3.12, lint, build check, version-consistency check. A red CI run means
+  3.9–3.13, the oldest libraries, lint, build check, version check. A red CI run means
   the PR isn't ready for assessment yet — fix it before asking for review.
 
 ### 3.3 Assessing the PR
@@ -183,25 +183,13 @@ Feature Engineering Toolkit follows [SemVer 2.0.0](https://semver.org/):
 - **MINOR**: new method/class/module, backward compatible.
 - **PATCH**: bug fix, no API change.
 
-### 5.2 The 5 version locations
+### 5.2 Where the version is
 
-These must always agree — CI enforces this (`version-consistency` job in
-`ci.yml`, and again as a hard gate in `release.yml` before a tag can produce
-a GitHub Release):
+1. `src/feature_engineering_tk/__init__.py`: `__version__ = 'X.Y.Z'`. `pyproject.toml` reads it from there.
+2. `CHANGELOG.md`: the first dated entry, `## [X.Y.Z] - YYYY-MM-DD`
 
-1. `pyproject.toml` — `version = "X.Y.Z"`
-2. `setup.py` — `version='X.Y.Z'`
-3. `feature_engineering_tk/__init__.py` — `__version__ = 'X.Y.Z'`
-4. `README.md` — `# Feature Engineering Toolkit vX.Y.Z` (line 1)
-5. `CHANGELOG.md` — top entry `## [X.Y.Z] - YYYY-MM-DD`
-
-The `release-manager` agent owns updating all five in one commit. If you
-bump manually, grep for the old version string across the repo before
-committing:
-
-```bash
-grep -rn "2\.4\.3" --include="*.py" --include="*.md" --include="*.toml" .
-```
+`.github/check_version.sh` compares them in CI, and compares both with the
+tag before a release is built.
 
 ### 5.3 `[Unreleased]` workflow
 
@@ -217,14 +205,14 @@ log after the fact.
 1. Confirm `master` is green and `[Unreleased]` reflects everything merged
    since the last tag.
 2. Invoke the `release-manager` agent (or follow its checklist manually) to
-   bump all 5 locations and finalize the CHANGELOG section.
+   set the version (§5.2) and finalize the CHANGELOG section.
 3. Commit: `Release vX.Y.Z: <one-line summary>`.
 4. **Ask the user before tagging or pushing** — this is a hard rule for the
    `release-manager` agent, not a suggestion.
 5. Tag: `git tag -a vX.Y.Z -m "Release vX.Y.Z\n\n<summary>"`.
 6. Push commit and tag: `git push && git push --tags`.
 7. Pushing the tag triggers `.github/workflows/release.yml`, which:
-   re-verifies the 5 locations against the tag, reruns the full test suite,
+   checks the version against the tag, reruns the full test suite,
    builds sdist/wheel, and publishes a GitHub Release with the matching
    CHANGELOG section attached.
 8. PyPI publishing is a separate, gated step (`publish-pypi` job, behind a
@@ -252,10 +240,10 @@ Release as a "prerelease" when the tag contains `a`, `b`, or `rc`.
 
 | Workflow | Trigger | Does |
 |---|---|---|
-| `ci.yml` | Every push/PR to `master` | Test matrix (Py 3.8–3.12), flake8 + black, package build check, 5-location version-consistency check |
-| `release.yml` | Push of a `vX.Y.Z` tag | Re-verifies version consistency against the tag, full test run, builds dist, publishes GitHub Release, optional gated PyPI publish |
+| `ci.yml` | Every push/PR to `master` | Tests on Python 3.9 to 3.13 and with the oldest supported libraries, ruff, package build and import, version check |
+| `release.yml` | Push of a `vX.Y.Z` tag | Checks the version against the tag, full test run, builds dist, publishes GitHub Release, optional gated PyPI publish |
 
 A PR cannot be merged with a red `ci.yml` run. If branch protection isn't
 already configured to require it, do so in Settings → Branches → require
-status checks `test`, `lint`, `build`, `version-consistency` before merging
+status checks `test`, `oldest`, `lint`, `build`, `version-consistency` before merging
 to `master`.

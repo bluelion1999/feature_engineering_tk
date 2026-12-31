@@ -8,9 +8,10 @@ Tests focus on critical bug fixes:
 - Input validation
 """
 
-import pytest
-import pandas as pd
 import numpy as np
+import pandas as pd
+import pytest
+
 from feature_engineering_tk import DataPreprocessor
 
 
@@ -47,7 +48,6 @@ class TestDataPreprocessor:
     def test_inplace_false_doesnt_modify_original(self, sample_df):
         """Test that inplace=False doesn't modify internal dataframe."""
         preprocessor = DataPreprocessor(sample_df)
-        original_shape = preprocessor.df.shape
 
         # This was broken before - inplace=False would still modify self.df
         result = preprocessor.convert_dtypes({'categorical': 'category'}, inplace=False)
@@ -224,7 +224,7 @@ class TestDataPreprocessor:
         preprocessor = DataPreprocessor(sample_df)
 
         # Invalid strategy - now raises InvalidStrategyError
-        from feature_engineering_tk import InvalidStrategyError, InvalidMethodError
+        from feature_engineering_tk import InvalidMethodError, InvalidStrategyError
         with pytest.raises(InvalidStrategyError):
             preprocessor.handle_missing_values(strategy='invalid')
 

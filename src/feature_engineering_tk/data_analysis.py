@@ -1,10 +1,11 @@
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-from matplotlib.figure import Figure
-import seaborn as sns
 import logging
-from typing import List, Optional, Dict
+from typing import Dict, List, Optional
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import seaborn as sns
+from matplotlib.figure import Figure
 from statsmodels.stats.outliers_influence import variance_inflation_factor
 from statsmodels.tools.tools import add_constant
 
@@ -12,15 +13,15 @@ from ._operations import iqr_limits
 from .base import FeatureEngineeringBase
 from .constants import HIGH_CORRELATION, IQR_MULTIPLIER, REPORT_WIDTH, ZSCORE_THRESHOLD
 from .utils import (
-    validate_columns,
-    validate_numeric_columns,
+    NUMBER_KINDS,
+    countable,
     get_numeric_columns,
     get_string_columns,
-    countable,
     is_infinite,
+    validate_columns,
+    validate_numeric_columns,
     value_kind,
     without_infinite,
-    NUMBER_KINDS
 )
 
 # Configure logging

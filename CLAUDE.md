@@ -24,6 +24,7 @@ This file holds what every session needs. Read the linked page before working in
 ```bash
 pip install -e ".[dev]"
 pytest tests/                                  # everything
+ruff check .                                   # style and unused code, --fix sorts imports
 pytest tests/test_preprocessing.py -k outlier  # part of it
 python docs/generate_api.py                    # after changing a public method or docstring
 python docs/generate_code_map.py               # after adding a module or a shared function
@@ -39,7 +40,7 @@ python docs/generate_code_map.py               # after adding a module or a shar
 6. **Expect missing values, constant columns and zero variance.** Undefined statistics stay NaN. Reject data without a clear meaning, such as repeated column names, instead of working around it ([rule](docs/development/conventions.md#bad-data)).
 7. **Seed anything random**, and never touch NumPy's global random state.
 8. **New statistics need a simulation** in `tests/test_calibration.py` showing a nominal error rate or coverage.
-9. **Support Python 3.8** and the minimum versions in `pyproject.toml`.
+9. **Support Python 3.9** and the minimum versions in `pyproject.toml`.
 10. **Test first**, and see the test fail for the right reason.
 11. **Write everything once.** Look in the code map before adding a helper, and put thresholds in `constants.py`.
 
@@ -48,7 +49,7 @@ python docs/generate_code_map.py               # after adding a module or a shar
 - Add an entry under `[Unreleased]` in `CHANGELOG.md`.
 - Update the guide in `docs/guides/` if users would notice. Its examples are run by the tests.
 - Keep testing and development details out of `README.md`.
-- Don't bump the version, tag or publish unless asked. The version appears in five places, listed in CONTRIBUTING section 5.2.
+- Don't bump the version, tag or publish unless asked. CONTRIBUTING section 5.2 says where the version is.
 
 ## Easy to get wrong
 

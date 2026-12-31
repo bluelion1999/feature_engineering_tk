@@ -4,13 +4,14 @@ Data quality and recommendations mixin for TargetAnalyzer.
 Contains methods for data quality analysis, VIF calculation, and recommendations.
 """
 
-import pandas as pd
 import logging
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List, Optional
+
+import pandas as pd
 
 from ..constants import HIGH_MISSING_PERCENT, HIGH_VIF, LEAKAGE_EFFECT_SIZE, LEAKAGE_PVALUE
-from ..utils import countable, get_feature_columns
 from ..data_analysis import DataAnalyzer
+from ..utils import countable, get_feature_columns
 
 # Configure logging
 logger = logging.getLogger(__name__)

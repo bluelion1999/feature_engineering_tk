@@ -21,11 +21,11 @@ Usage:
 """
 
 from .core import TargetAnalyzerCore
-from .statistical import StatisticalMixin
 from .quality import QualityMixin
-from .visualization import VisualizationMixin
 from .reporting import ReportingMixin
+from .statistical import StatisticalMixin
 from .suggestions import SuggestionsMixin
+from .visualization import VisualizationMixin
 
 
 class TargetAnalyzer(

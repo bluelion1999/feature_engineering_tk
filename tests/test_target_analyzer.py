@@ -2,10 +2,11 @@
 Tests for TargetAnalyzer class in data_analysis module
 """
 
-import pytest
-import pandas as pd
-import numpy as np
 import matplotlib
+import numpy as np
+import pandas as pd
+import pytest
+
 matplotlib.use('Agg')  # Use non-interactive backend for testing
 from feature_engineering_tk import TargetAnalyzer
 from feature_engineering_tk.exceptions import ColumnNotFoundError
@@ -905,7 +906,7 @@ class TestPhase2to4Integration:
         assert len(class_stats) > 0
 
         # Phase 3 (should work for both)
-        mi = analyzer.analyze_mutual_information()
+        analyzer.analyze_mutual_information()
 
         # Phase 4
         quality = analyzer.analyze_data_quality()
@@ -923,13 +924,13 @@ class TestPhase2to4Integration:
         assert 'mean' in dist
 
         # Phase 2 (relationship tests work for regression too)
-        relationships = analyzer.analyze_feature_target_relationship()
+        analyzer.analyze_feature_target_relationship()
 
         # Phase 3
         correlations = analyzer.analyze_feature_correlations()
         assert not correlations.empty
 
-        mi = analyzer.analyze_mutual_information()
+        analyzer.analyze_mutual_information()
 
         # Create predictions for residual analysis
         predictions = regression_df['target'] + np.random.randn(len(regression_df)) * 5
@@ -937,8 +938,8 @@ class TestPhase2to4Integration:
         assert 'r2_score' in residuals
 
         # Phase 4
-        quality = analyzer.analyze_data_quality()
-        vif = analyzer.calculate_vif()
+        analyzer.analyze_data_quality()
+        analyzer.calculate_vif()
         recommendations = analyzer.generate_recommendations()
         assert len(recommendations) > 0
 
@@ -1295,6 +1296,7 @@ class TestReportRecomputeAndExceptionHandling:
         try/except so one feature's fit failure doesn't kill the whole plot. That
         except must now log a debug message instead of silently passing."""
         import numpy as np
+
         from feature_engineering_tk.target_analyzer import visualization as viz_module
 
         def broken_polyfit(*args, **kwargs):
@@ -1607,7 +1609,7 @@ class TestPhase8ModelRecommendations:
         recommendations = analyzer.recommend_models()
 
         # Should mention regularization or dimensionality
-        reg_recs = [r for r in recommendations
+        [r for r in recommendations
                    if 'regularization' in r['reason'].lower() or 'Ridge' in r['model'] or 'Lasso' in r['model']]
         # May or may not have explicit regularization recommendations depending on task
         assert isinstance(recommendations, list)
@@ -1626,7 +1628,7 @@ class TestPhase8ModelRecommendations:
         recommendations = analyzer.recommend_models()
 
         # Should recommend robust models if outliers detected
-        robust_recs = [r for r in recommendations
+        [r for r in recommendations
                       if 'Huber' in r['model'] or 'outliers' in r['reason'].lower()]
         # May or may not detect outliers depending on distribution
         assert isinstance(recommendations, list)

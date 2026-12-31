@@ -16,12 +16,12 @@ concurrency:
 jobs:
   test:
     name: Test (Python ${{ matrix.python-version }})
-    # ubuntu-latest no longer offers Python 3.8 and 3.9
+    # ubuntu-latest no longer offers Python 3.9
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12"]
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
 
     steps:
       - uses: actions/checkout@v4
@@ -46,6 +46,30 @@ jobs:
           path: coverage.xml
           retention-days: 14
 
+  oldest:
+    name: Test (oldest supported libraries)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+          cache: pip
+
+      # Turns "pandas>=1.5.0" in pyproject.toml into "pandas==1.5.0"
+      - name: Install the minimum versions
+        run: |
+          python -m pip install --upgrade pip
+          sed -n '/^dependencies = \[/,/^\]/p' pyproject.toml | grep -oE '[a-z-]+>=[0-9.]+' | sed 's/>=/==/' > oldest.txt
+          cat oldest.txt
+          test "$(wc -l < oldest.txt)" -ge 7
+          pip install -e ".[dev]" -c oldest.txt
+
+      - name: Run test suite
+        run: pytest tests/
+
   lint:
     name: Lint & static checks
     runs-on: ubuntu-latest
@@ -61,25 +85,18 @@ jobs:
       - name: Install package with dev dependencies
         run: python -m pip install --upgrade pip && pip install -e ".[dev]"
 
-      # flake8/black are informational only: the codebase predates this CI
-      # workflow and has never been linted, so both currently fail on ~100
-      # pre-existing violations unrelated to any given PR's diff. Flip these
-      # to hard failures once a dedicated lint-remediation pass lands.
-      - name: flake8 (non-blocking)
-        run: flake8 feature_engineering_tk --max-line-length=120 --extend-ignore=E203,W503 || true
+      - name: ruff
+        run: ruff check .
 
-      - name: black --check (non-blocking)
-        run: black --check feature_engineering_tk tests || true
-
-      # mypy is informational only until the codebase is fully annotated;
-      # flip to a hard failure once feature_engineering_tk type-checks cleanly.
+      # Informational only: the parts of TargetAnalyzer share attributes that
+      # mypy can't see. Make this a hard failure once it passes.
       - name: mypy (non-blocking)
-        run: mypy feature_engineering_tk --ignore-missing-imports || true
+        run: mypy || true
 
   build:
     name: Build package
     runs-on: ubuntu-latest
-    needs: [test, lint]
+    needs: [test, oldest, lint]
     steps:
       - uses: actions/checkout@v4
 
@@ -98,6 +115,13 @@ jobs:
       - name: Validate distribution metadata
         run: twine check dist/*
 
+      # The tests import the source folder. This checks what users install
+      - name: Import the built wheel
+        run: |
+          python -m venv /tmp/wheel
+          /tmp/wheel/bin/pip install dist/*.whl
+          cd /tmp && /tmp/wheel/bin/python -c "import feature_engineering_tk as fe; print(fe.__version__, fe.TargetAnalyzer)"
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -111,28 +135,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Compare declared versions across tracked files
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          PYPROJECT=$(grep -m1 '^version = ' pyproject.toml | sed -E 's/version = "(.*)"/\1/')
-          SETUPPY=$(grep -m1 "version='" setup.py | sed -E "s/.*version='([^']*)'.*/\1/")
-          INIT=$(grep -m1 '__version__' feature_engineering_tk/__init__.py | sed -E "s/.*'([^']*)'.*/\1/")
-          README=$(grep -m1 '^# Feature Engineering Toolkit v' README.md | sed -E 's/.*v([0-9][^ ]*)/\1/')
-          # Skip the [Unreleased] section (see CONTRIBUTING.md 5.3) and take
-          # the first dated release heading.
-          CHANGELOG=$(grep -m1 '^## \[[0-9]' CHANGELOG.md | sed -E 's/^## \[([^]]*)\].*/\1/')
-
-          echo "pyproject.toml : $PYPROJECT"
-          echo "setup.py       : $SETUPPY"
-          echo "__init__.py    : $INIT"
-          echo "README.md      : $README"
-          echo "CHANGELOG.md   : $CHANGELOG"
-
-          if [ "$PYPROJECT" != "$SETUPPY" ] || [ "$PYPROJECT" != "$INIT" ] || [ "$PYPROJECT" != "$README" ] || [ "$PYPROJECT" != "$CHANGELOG" ]; then
-            echo "::error::Version mismatch across pyproject.toml, setup.py, __init__.py, README.md, CHANGELOG.md"
-            exit 1
-          fi
-
-          echo "All 5 version locations agree on $PYPROJECT"
+      - name: Compare the version with the changelog
+        run: bash .github/check_version.sh

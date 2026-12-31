@@ -36,7 +36,6 @@ Measured with `python -m benchmarks.roadmap_evidence`, on made-up data where the
 
 | Foundation | What it does | Size |
 |---|---|---|
-| Project settings | One `pyproject.toml`, a `src` folder, `ruff` and `mypy`. CI tests the oldest libraries and Python 3.13 | S |
 | Column module | One place that handles missing, infinite, nullable and pyarrow values | M |
 | Steps as scikit-learn transformers | One class per operation, used by the pipeline, `FeatureEngineer` and `DataPreprocessor` | L |
 
@@ -120,7 +119,7 @@ Possible, not certain. It only makes sense if these together are worth one round
 
 | Today | In 4.0 | Why |
 |---|---|---|
-| Python 3.8 and pandas 1.5 or later | Python 3.11 and pandas 2.2 or later | Older Python versions no longer get security fixes, and many workarounds could go |
+| Python 3.9 and pandas 1.5 or later | Python 3.11 and pandas 2.2 or later | Older Python versions no longer get security fixes, and many workarounds could go |
 | `select_features_auto()` can return text columns, and assumes classification | It returns columns a model can use, and detects the task | Fitting a model on the result fails today |
 | `encode_` and `scale_` methods store encoders that `load_transformers()` doesn't apply | A pipeline is the only thing you save and reuse | The stored objects look ready to use, but calling the methods again refits them |
 | `cramers_v()` uses Yates' correction for 2x2 tables | It uses the uncorrected statistic | The correction is meant for p-values, and makes the effect look smaller |

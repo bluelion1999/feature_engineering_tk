@@ -5,10 +5,11 @@ This module contains the base class with initialization, task detection,
 and distribution analysis methods.
 """
 
-import pandas as pd
-import numpy as np
 import logging
 from typing import Any, Dict, Tuple
+
+import numpy as np
+import pandas as pd
 
 from .. import statistical_utils
 from ..base import FeatureEngineeringBase
@@ -24,7 +25,7 @@ from ..constants import (
     NONLINEAR_IMPROVEMENT,
     REPORT_WIDTH,
     SEVERE_IMBALANCE_RATIO,
-    TASK_OPTIONS
+    TASK_OPTIONS,
 )
 from ..data_analysis import DataAnalyzer
 from ..exceptions import ColumnNotFoundError, ValidationError

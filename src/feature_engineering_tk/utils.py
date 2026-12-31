@@ -7,8 +7,9 @@ all feature engineering toolkit classes.
 
 import logging
 from typing import Any, Callable, List, Optional, Sequence, Union
-import pandas as pd
+
 import numpy as np
+import pandas as pd
 
 from .constants import EFFECT_SIZE_NAMES, ID_DISTINCT_RATIO, ID_MIN_DISTINCT
 from .exceptions import ColumnNotFoundError, DataTypeError, InfiniteValuesError, ValidationError

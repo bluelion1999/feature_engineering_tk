@@ -1,23 +1,24 @@
-import pandas as pd
-import numpy as np
 import logging
 from functools import partial
-from sklearn.feature_selection import (
-    SelectKBest, f_classif, f_regression, mutual_info_classif,
-    mutual_info_regression, chi2, VarianceThreshold
-)
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+
+import numpy as np
+import pandas as pd
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
-from typing import List, Optional, Tuple, Union, Dict, Callable, Any
+from sklearn.feature_selection import (
+    SelectKBest,
+    VarianceThreshold,
+    chi2,
+    f_classif,
+    f_regression,
+    mutual_info_classif,
+    mutual_info_regression,
+)
 
 from .base import FeatureEngineeringBase
 from .constants import FEATURES_TO_KEEP, HIGH_CORRELATION, RANDOM_STATE, TASKS
-from .utils import (
-    encode_categories,
-    get_numeric_columns,
-    get_feature_columns,
-    require_finite
-)
 from .exceptions import ColumnNotFoundError, DataTypeError, InvalidMethodError, ValidationError
+from .utils import encode_categories, get_feature_columns, get_numeric_columns, require_finite
 
 # Configure logging
 logger = logging.getLogger(__name__)

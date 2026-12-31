@@ -87,4 +87,4 @@ Accept `show: bool = True` and return the `Figure`, or `None` if there is nothin
 
 ## Compatibility
 
-Code must run on Python 3.8 with the minimum versions in `pyproject.toml`. Put new dependencies in both `pyproject.toml` and `setup.py`.
+Code must run on Python 3.9 with the minimum versions in `pyproject.toml`. CI tests both. Dependencies are listed only in `pyproject.toml`.

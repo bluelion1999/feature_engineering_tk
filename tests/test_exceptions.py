@@ -5,13 +5,14 @@ Tests that custom exceptions are raised appropriately and contain
 useful error messages.
 """
 
-import pytest
 import pandas as pd
+import pytest
+
 from feature_engineering_tk import (
     DataPreprocessor,
     FeatureEngineer,
-    InvalidStrategyError,
     InvalidMethodError,
+    InvalidStrategyError,
     TransformerNotFittedError,
 )
 

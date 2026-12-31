@@ -27,6 +27,7 @@ from .feature_selection import FeatureSelector, select_features_auto
 from .pipeline import FeaturePipeline
 from .preprocessing import DataPreprocessor
 from .target_analyzer import TargetAnalyzer
+from .time_features import create_time_features
 
 __version__ = '3.4.0'
 
@@ -43,6 +44,7 @@ __all__ = [
     'quick_analysis',
     'compare_datasets',
     'find_overlap',
+    'create_time_features',
     'select_features_auto',
     # Exceptions
     'MLToolkitError',

@@ -1,6 +1,6 @@
 # Data analysis
 
-`DataAnalyzer` explores a dataset without needing a target column. It never changes your data.
+`DataAnalyzer` explores a dataset without needing a target column. It never changes your data. This page also shows how to compare datasets, such as training data and new data.
 
 ```python
 import numpy as np
@@ -38,6 +38,7 @@ analyzer.get_cardinality_info()
 analyzer.detect_outliers_iqr(columns=['age', 'salary'], multiplier=1.5)
 analyzer.detect_outliers_zscore(columns=['age', 'salary'], threshold=3.0)
 
+analyzer.get_correlation_matrix(method='spearman')
 analyzer.get_high_correlations(threshold=0.7)
 analyzer.calculate_vif()  # above 10 means high multicollinearity
 ```

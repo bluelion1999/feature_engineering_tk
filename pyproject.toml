@@ -47,6 +47,8 @@ dev = [
 
 [project.urls]
 Homepage = "https://github.com/bluelion1999/feature_engineering_tk"
+Documentation = "https://github.com/bluelion1999/feature_engineering_tk/blob/master/docs/README.md"
+Changelog = "https://github.com/bluelion1999/feature_engineering_tk/blob/master/CHANGELOG.md"
 "Bug Tracker" = "https://github.com/bluelion1999/feature_engineering_tk/issues"
 "Source Code" = "https://github.com/bluelion1999/feature_engineering_tk"
 

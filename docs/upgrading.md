@@ -31,6 +31,9 @@ warnings.filterwarnings('error', message='In version 4.0', category=FutureWarnin
 
 | If you... | Then... |
 |---|---|
+| Read the text of Markdown reports with code (3.4 and earlier) | Use the JSON report, because sections and titles changed |
+| Expect `suggest_feature_engineering()` to suggest encoding dates or identifiers (3.4 and earlier) | Expect parts of dates, and dropping text with a different value in almost every row |
+| Compare mutual information with earlier results for a numeric target (3.4 and earlier) | Calculate it again if a text column has values with fewer than 8 rows, because their scores changed slightly |
 | Use Python 3.8 (3.2.1 and earlier) | Upgrade Python to 3.9 or later. On 3.8, pip keeps installing 3.2.1 |
 | Have a DataFrame with repeated column names (3.2.1 and earlier) | Rename them, because every class now raises `ValidationError` |
 | Scale, bin, take the logarithm or root of, or fill columns with infinite values (3.2.1 and earlier) | Replace or limit those values first, because it now raises `InfiniteValuesError` |

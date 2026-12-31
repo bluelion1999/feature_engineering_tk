@@ -21,7 +21,9 @@ preprocessor.new_method(columns=[...], strategy='...', inplace=False)
 - [ ] `preprocessing.py` (DataPreprocessor)
 - [ ] `feature_engineering.py` (FeatureEngineer)
 - [ ] `data_analysis.py` (DataAnalyzer)
-- [ ] `data_analysis.py` / `target_analyzer/` (TargetAnalyzer)
+- [ ] `target_analyzer/` (TargetAnalyzer)
+- [ ] `pipeline.py` / `transformers.py` (FeaturePipeline and its steps)
+- [ ] `comparison.py` / `time_features.py`
 - [ ] `feature_selection.py` (FeatureSelector)
 - [ ] `statistical_utils.py`
 - [ ] Something new

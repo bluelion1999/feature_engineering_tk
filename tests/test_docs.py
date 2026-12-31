@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 import matplotlib
@@ -18,6 +19,8 @@ EXECUTABLE = [ROOT / 'README.md'] + sorted((DOCS / 'guides').glob('*.md'))
 LINKED = [ROOT / 'README.md', ROOT / 'CLAUDE.md', ROOT / 'CONTRIBUTING.md', DOCS / 'README.md', DOCS / 'upgrading.md',
           DOCS / 'roadmap.md',
           *sorted((DOCS / 'guides').glob('*.md')), *sorted((DOCS / 'development').glob('*.md'))]
+# Examples must not teach what 4.0 changes. The warning about old versions of Python and pandas isn't about them
+NEXT_VERSION = r'In version 4\.0, (?!feature-engineering-tk needs)'
 REPO_URL = 'https://github.com/bluelion1999/feature_engineering_tk/blob/master/'
 
 
@@ -34,8 +37,10 @@ def test_examples_run(path, tmp_path, monkeypatch):
     assert blocks
     namespace = {}
     try:
-        for i, block in enumerate(blocks, 1):
-            exec(compile(block, f'{path.name} example {i}', 'exec'), namespace)
+        with warnings.catch_warnings():
+            warnings.filterwarnings('error', NEXT_VERSION, FutureWarning)
+            for i, block in enumerate(blocks, 1):
+                exec(compile(block, f'{path.name} example {i}', 'exec'), namespace)
     finally:
         plt.close('all')
 
@@ -46,7 +51,8 @@ def test_notebooks_run(path, tmp_path):
     cells = [''.join(cell['source']) for cell in json.loads(_read(path))['cells'] if cell['cell_type'] == 'code']
     assert cells
     script = tmp_path / 'notebook.py'
-    script.write_text('\n\n'.join(cells), encoding='utf-8')
+    strict = f'import warnings\nwarnings.filterwarnings("error", {NEXT_VERSION!r}, FutureWarning)'
+    script.write_text('\n\n'.join([strict, *cells]), encoding='utf-8')
     env = {**os.environ, 'MPLBACKEND': 'Agg', 'PYTHONIOENCODING': 'utf-8', 'PYTHONPATH': str(ROOT / 'src')}
     result = subprocess.run([sys.executable, '-W', 'ignore', str(script)], cwd=tmp_path, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8')

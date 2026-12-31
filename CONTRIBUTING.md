@@ -50,12 +50,12 @@ Imperative mood, one logical change per commit. Match the existing history:
 
 ```
 Fix: division by zero in class imbalance calculation (#2)
-Add: binning suggestions to DataAnalyzer
+Feature: binning suggestions in DataAnalyzer
 Release v2.5.0: binning suggestions and CI workflows
 Docs: update CHANGELOG for v2.4.1
 ```
 
-- Prefix with `Fix:`, `Add:`, `Docs:`, `Refactor:`, `Test:`, `Release vX.Y.Z:`
+- Prefix with `Fix:`, `Feature:`, `Docs:`, `Chore:`, `Release vX.Y.Z:`
   when the commit is purely one of those things. Prose subjects (no prefix)
   are fine for commits that touch several concerns.
 - Reference an issue number in parentheses when one exists.
@@ -120,7 +120,8 @@ EOF
   columns, constant/zero-variance columns) covered?
 - **Breaking changes**: does this change a public method's signature,
   default, or return type? If yes, the PR must call it out explicitly and
-  the eventual release must be a MAJOR bump (§5.1).
+  the eventual release must be a MAJOR bump (§5.1). An earlier minor release
+  must have warned about it (`docs/development/conventions.md`).
 - **Docs**: are the affected guides and `docs/api.md` updated? Is the
   CHANGELOG `[Unreleased]` entry accurate?
 
@@ -194,9 +195,9 @@ tag before a release is built.
 ### 5.3 `[Unreleased]` workflow
 
 `CHANGELOG.md` should always have an `## [Unreleased]` section at the top
-that PRs append to as they merge (see §3.1/§3.4). At release time, the
-`release-manager` agent renames `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD` and
-opens a fresh empty `[Unreleased]` section above it. This keeps the
+that PRs append to as they merge (see §3.1/§3.4). At release time,
+rename `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD` and
+add a fresh empty `[Unreleased]` section above it. This keeps the
 changelog accurate between releases instead of being reconstructed from git
 log after the fact.
 
@@ -204,23 +205,27 @@ log after the fact.
 
 1. Confirm `master` is green and `[Unreleased]` reflects everything merged
    since the last tag.
-2. Invoke the `release-manager` agent (or follow its checklist manually) to
-   set the version (§5.2) and finalize the CHANGELOG section.
-3. Commit: `Release vX.Y.Z: <one-line summary>`.
-4. **Ask the user before tagging or pushing** — this is a hard rule for the
-   `release-manager` agent, not a suggestion.
-5. Tag: `git tag -a vX.Y.Z -m "Release vX.Y.Z\n\n<summary>"`.
-6. Push commit and tag: `git push && git push --tags`.
+2. On a `release/vX.Y.Z` branch, set the version (§5.2), finalize the CHANGELOG
+   section, remove what shipped from `docs/roadmap.md`, and check
+   `docs/upgrading.md`.
+3. Compare results and speed with the last release (`docs/development/testing.md`
+   and `benchmarks/`), and explain every difference in the PR.
+4. Commit: `Release vX.Y.Z: <one-line summary>`. Open a PR and merge it.
+5. **Agents ask the user before tagging.** This is a hard rule, because the tag
+   publishes the release and a PyPI version can never be uploaded again.
+6. Tag the merge commit and push only that tag:
+   `git tag -a vX.Y.Z -m "Release vX.Y.Z" <commit>`, then
+   `git push origin vX.Y.Z`. Don't use `git push --tags`, which would publish
+   every other local version tag too.
 7. Pushing the tag triggers `.github/workflows/release.yml`, which:
    checks the version against the tag, reruns the full test suite,
    builds sdist/wheel, and publishes a GitHub Release with the matching
    CHANGELOG section attached.
-8. PyPI publishing is a separate, gated step (`publish-pypi` job, behind a
-   GitHub Environment requiring manual approval) — it stays off until you
-   explicitly configure a
-   [PyPI Trusted Publisher](https://docs.pypi.org/trusted-publishers/) for
-   this repo. Until then, PyPI release remains a manual
-   `python -m build && twine upload dist/*` step, same as today.
+8. The `publish-pypi` job then uploads the package to PyPI straight away,
+   through a [Trusted Publisher](https://docs.pypi.org/trusted-publishers/), so
+   no token is needed. To approve each upload by hand, add required reviewers
+   to the `pypi` environment in the repository settings.
+9. Install the published version in a clean environment and import it.
 
 ### 5.5 Hotfixes
 
@@ -241,7 +246,7 @@ Release as a "prerelease" when the tag contains `a`, `b`, or `rc`.
 | Workflow | Trigger | Does |
 |---|---|---|
 | `ci.yml` | Every push/PR to `master` | Tests on Python 3.9 to 3.13 and with the oldest supported libraries, ruff, package build and import, version check |
-| `release.yml` | Push of a `vX.Y.Z` tag | Checks the version against the tag, full test run, builds dist, publishes GitHub Release, optional gated PyPI publish |
+| `release.yml` | Push of a `vX.Y.Z` tag | Checks the version against the tag, full test run, builds dist, publishes the GitHub Release, uploads to PyPI |
 
 A PR cannot be merged with a red `ci.yml` run. If branch protection isn't
 already configured to require it, do so in Settings → Branches → require

@@ -11,7 +11,7 @@ The [code map](code-map.md) shows how the modules depend on each other and which
 | `exceptions.py` | Exceptions, all under `MLToolkitError` |
 | `results.py` | What newer analyses return: objects with `to_frame()` and `to_dict()`. New analyses add a class here instead of returning a dictionary |
 | `statistical_utils.py` | Statistical functions that don't depend on the classes |
-| `comparison.py` | `compare_datasets()`, `find_overlap()`, and the comparison of rows with and without missing values |
+| `comparison.py` | `compare_datasets()`, `summarize_dataset()`, `find_overlap()`, and the comparison of rows with and without missing values |
 | `data_analysis.py` | `DataAnalyzer`, `quick_analysis()` |
 | `target_analyzer/` | `TargetAnalyzer`, with one module of functions per subject |
 | `preprocessing.py` | `DataPreprocessor`, with its operation history |
@@ -21,6 +21,7 @@ The [code map](code-map.md) shows how the modules depend on each other and which
 | `transformers.py` | Operations as scikit-learn transformers, their base classes and input checks |
 | `pipeline.py` | `FeaturePipeline`: running the steps in order |
 | `_operations.py` | Calculations that both the classes and the pipeline steps use, such as outlier limits |
+| `_mutual_information.py` | Mutual information with a numeric target, by sorting instead of scikit-learn's search per category |
 | `_encoders.py` | The scikit-learn encoders that `FeatureEngineer` stores |
 | `_pipeline_steps.py` | `STEPS`, the list of all steps, and those that use the other classes, which `transformers.py` can't import |
 
@@ -46,4 +47,4 @@ In `target_analyzer/`, `analyzer.py` holds the class and the documentation of ev
 
 ## Performance
 
-Group with a single `groupby` rather than filtering the DataFrame once per class or category. `benchmarks/benchmark_suite.py` measures the main operations, and [the optimization plan](../planning/OPTIMIZATION_PLAN.md) has past results.
+Group with a single `groupby` rather than filtering the DataFrame once per class or category. Try a new calculation with a text column that has thousands of different values, because anything that runs once per value becomes slow there. `benchmarks/benchmark_suite.py` measures the main operations, and [the optimization plan](../planning/OPTIMIZATION_PLAN.md) has past results.

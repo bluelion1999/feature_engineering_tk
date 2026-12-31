@@ -50,7 +50,7 @@ engineer.create_sqrt_transform(['revenue'])  # skips columns with negative value
 engineer.create_power_transform(['revenue'])  # Yeo-Johnson: finds the best power, accepts negative values
 ```
 
-All three raise an error for a column with infinite values or without any values.
+All four raise an error for a column with infinite values or without any values.
 
 ## New features
 
@@ -63,6 +63,8 @@ engineer.create_datetime_features('date', features=['month'], cyclical=True)  # 
 engineer.create_aggregations(group_by='city', agg_column='salary', agg_funcs=['mean', 'std'])
 engineer.create_flag_features('age', condition=lambda age: age >= 65, flag_name='is_senior')
 ```
+
+`create_binning()` returns the range of each bin with `labels='intervals'`, and 0, 1, 2 and so on with `labels='numbers'`. Models need numbers.
 
 `cyclical=True` places parts that repeat on a circle, so that December is next to January. This helps linear models and models based on distance. Tree models usually do as well with plain numbers.
 

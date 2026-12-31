@@ -95,11 +95,8 @@ jobs:
     name: Publish to PyPI
     needs: [verify, github-release]
     runs-on: ubuntu-latest
-    # Gated behind a GitHub Environment. Until the "pypi" environment exists with
-    # required reviewers and a configured Trusted Publisher (PyPI > your project >
-    # Publishing > Add a new publisher), this job will fail closed rather than
-    # publish silently - matching the existing rule that a human handles PyPI
-    # releases (see .claude/agents/release-manager.md).
+    # Runs without asking. To approve each upload by hand, add required reviewers to
+    # the "pypi" environment (Settings > Environments). See CONTRIBUTING.md, section 5.4.
     environment: pypi
     permissions:
       id-token: write # required for PyPI trusted publishing (OIDC), no API token stored

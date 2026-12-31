@@ -99,7 +99,8 @@ class FeatureEngineer(FeatureEngineeringBase):
     All transformation methods support inplace=False by default to avoid
     unintended mutations. Set inplace=True to modify the internal dataframe.
 
-    Fitted encoders and scalers are stored and can be exported for production use.
+    To apply the same steps to new data, call to_pipeline() after running them with
+    inplace=True. Fitted encoders and scalers are also in the attributes encoders and scalers.
     """
 
     # Class constants for thresholds
@@ -874,7 +875,7 @@ class FeatureEngineer(FeatureEngineeringBase):
 
     def save_transformers(self, filepath: Union[str, Path]) -> None:
         """
-        Save fitted encoders and scalers to file for production use.
+        Save fitted encoders and scalers to file. Version 4.0 removes this, so save a FeaturePipeline instead.
 
         Args:
             filepath: Path to save transformers (should end in .pkl or .joblib)
@@ -900,7 +901,7 @@ class FeatureEngineer(FeatureEngineeringBase):
 
     def load_transformers(self, filepath: Union[str, Path]) -> None:
         """
-        Load fitted encoders and scalers from file.
+        Load fitted encoders and scalers from file, without applying them. Version 4.0 removes this.
 
         Args:
             filepath: Path to load transformers from

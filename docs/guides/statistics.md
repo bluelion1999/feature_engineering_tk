@@ -95,6 +95,8 @@ statistical_utils.eta_squared_ci([a, b])
 statistical_utils.cramers_v_ci(pd.crosstab(df['group'], df['target']))
 ```
 
+For 2x2 tables, `cramers_v()` uses Yates' correction by default, which makes the effect look smaller. Pass `correction=False` for the usual definition, which `cramers_v_ci()` also uses.
+
 The first two assume similar variances. An interval for eta-squared or Cramér's V that starts at 0 means that there may be no effect at all.
 
 `analyze_feature_correlations(include_ci=True)` adds intervals for regression targets.

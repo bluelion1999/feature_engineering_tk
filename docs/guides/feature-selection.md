@@ -21,7 +21,7 @@ df['rate_copy'] = df['rate'] * 100
 
 ```python
 selected_df, selector = select_features_auto(
-    df, target_column='target', task='classification', max_features=20)
+    df, target_column='target', task='classification', max_features=20, include_categorical=False)
 print(selector.selected_features)
 print(selector.get_feature_importance_df())
 ```
@@ -30,9 +30,9 @@ It works in three steps:
 
 1. Drop constant numeric columns.
 2. From each group of highly correlated numeric columns, keep the ones most related to the target.
-3. Rank what is left, categorical columns included, by random forest importance.
+3. Rank what is left by random forest importance.
 
-**Categorical columns come back unencoded.** Encode them before fitting most models, or pass `include_categorical=False`. Dates, and text columns that look like identifiers, are skipped with a warning.
+**Encode categorical columns first**, or leave them out as above. Without `include_categorical=False` they take part in step 3, but come back as text, which most models can't use. Always pass `task` as well, because the default is classification even for a numeric target. Dates, and text columns that look like identifiers, are skipped with a warning.
 
 Choose features on training data only. Selecting on the full dataset leaks information about the test set.
 

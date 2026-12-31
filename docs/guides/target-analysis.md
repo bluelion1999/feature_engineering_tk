@@ -45,6 +45,7 @@ classifier.plot_feature_by_class('age', plot_type='box', show=False)
 ```python
 regressor.analyze_target_distribution()
 regressor.analyze_feature_correlations(method='spearman')
+regressor.plot_target_distribution(show=False)
 regressor.plot_feature_vs_target(max_features=6, show=False)
 
 # Your model's predictions: an array in row order, or a Series with the index of df
@@ -73,7 +74,7 @@ for item in classifier.recommend_models():
 classifier.generate_recommendations()
 ```
 
-For regression targets, mutual information is reported with `relative_mi`, which only ranks the features against each other. A value of 1.0 means "best of these", not "strong".
+For regression targets, mutual information is reported with `relative_mi`, which only ranks the features against each other. A value of 1.0 means "best of these", not "strong". The score is missing for text without any repeated value.
 
 A leakage suspect is a feature that nearly determines the target, so check whether you would really have it at prediction time. For regression, that means a Pearson or Spearman correlation above 0.99, which also finds copies such as the target's logarithm.
 
@@ -110,6 +111,7 @@ A step that can't help is kept in about 1% of cases. The log says what was left 
 ## Reports
 
 ```python
+print(classifier.generate_summary_report())  # a short text
 report = classifier.generate_full_report()  # dictionary
 classifier.export_report('analysis.html', format='html')
 classifier.export_report('analysis.md', format='markdown')

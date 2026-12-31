@@ -111,8 +111,8 @@ Create it with `FeatureEngineer(df)`.
 - **`create_aggregations(group_by, agg_column, agg_funcs=None, inplace=False)`**: Create aggregation features based on grouping.
 - **`create_ratio_features(numerator, denominator, name=None, epsilon=1e-08, inplace=False)`**: Create ratio features from two numeric columns.
 - **`create_flag_features(column, condition, flag_name=None, inplace=False)`**: Create binary flag features based on conditions.
-- **`save_transformers(filepath)`**: Save fitted encoders and scalers to file for production use.
-- **`load_transformers(filepath)`**: Load fitted encoders and scalers from file.
+- **`save_transformers(filepath)`**: Save fitted encoders and scalers to file. Version 4.0 removes this, so save a FeaturePipeline instead.
+- **`load_transformers(filepath)`**: Load fitted encoders and scalers from file, without applying them. Version 4.0 removes this.
 
 ## FeatureSelector
 

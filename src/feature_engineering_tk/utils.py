@@ -6,7 +6,7 @@ all feature engineering toolkit classes.
 """
 
 import logging
-from typing import Any, Callable, List, Optional, Sequence, Union
+from typing import Any, List, Optional, Sequence, Union
 
 import numpy as np
 import pandas as pd
@@ -312,15 +312,6 @@ def encode_categories(X: pd.DataFrame) -> pd.DataFrame:
         codes[col] = col_codes
 
     return pd.DataFrame(codes, index=X.index)
-
-
-def map_strings(value: Any, function: Callable[[str], str]) -> Any:
-    """Return a copy of nested dicts and lists with a function applied to every string, keys included."""
-    if isinstance(value, dict):
-        return {map_strings(key, function): map_strings(item, function) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [map_strings(item, function) for item in value]
-    return function(value) if isinstance(value, str) else value
 
 
 def to_json_types(value: Any) -> Any:

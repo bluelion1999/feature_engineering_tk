@@ -17,10 +17,10 @@ A module only imports from layers below its own.
 | 8 | `_pipeline_steps` |
 | 7 | `preprocessing`, `target_analyzer/core`, `target_analyzer/quality` |
 | 6 | `data_analysis` |
-| 5 | `comparison`, `feature_engineering`, `feature_selection`, `target_analyzer/statistical` |
-| 4 | `base`, `results`, `statistical_utils`, `target_analyzer/reporting`, `target_analyzer/visualization`, `time_features`, `transformers` |
+| 5 | `comparison`, `feature_engineering`, `feature_selection`, `target_analyzer/reporting`, `target_analyzer/statistical` |
+| 4 | `base`, `results`, `statistical_utils`, `target_analyzer/visualization`, `time_features`, `transformers` |
 | 3 | `_operations`, `utils` |
-| 2 | `_columns` |
+| 2 | `_columns`, `target_analyzer/report` |
 | 1 | `_encoders`, `constants`, `exceptions` |
 
 ## Dependencies
@@ -64,7 +64,7 @@ Look here before writing a helper.
 
 | Function | Defined in | Used by |
 |---|---|---|
-| `is_numeric()` | `_columns` | `_pipeline_steps`, `comparison`, `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/core`, `target_analyzer/statistical`, `target_analyzer/visualization`, `time_features`, `transformers`, `utils` |
+| `is_numeric()` | `_columns` | `_pipeline_steps`, `comparison`, `data_analysis`, `feature_selection`, `preprocessing`, `target_analyzer/core`, `target_analyzer/reporting`, `target_analyzer/statistical`, `target_analyzer/visualization`, `time_features`, `transformers`, `utils` |
 | `is_integer()` | `_columns` | `data_analysis`, `feature_engineering`, `preprocessing`, `transformers` |
 | `is_float()` | `_columns` | `preprocessing`, `transformers` |
 | `is_complex()` | `_columns` | `data_analysis`, `target_analyzer/statistical` |
@@ -73,9 +73,9 @@ Look here before writing a helper.
 | `is_object()` | `_columns` | `preprocessing`, `target_analyzer/visualization`, `transformers` |
 | `is_category()` | `_columns` | `data_analysis`, `preprocessing`, `transformers`, `utils` |
 | `is_extension()` | `_columns` | `feature_engineering`, `preprocessing`, `target_analyzer/visualization` |
-| `value_kind()` | `_columns` | `comparison`, `data_analysis`, `preprocessing`, `target_analyzer/visualization` |
+| `value_kind()` | `_columns` | `comparison`, `data_analysis`, `preprocessing`, `target_analyzer/reporting`, `target_analyzer/visualization` |
 | `holds_numbers()` | `_columns` | `_pipeline_steps`, `feature_engineering` |
-| `countable()` | `_columns` | `comparison`, `data_analysis`, `preprocessing`, `target_analyzer/quality`, `target_analyzer/statistical`, `target_analyzer/suggested_pipeline`, `target_analyzer/suggestions`, `utils` |
+| `countable()` | `_columns` | `comparison`, `data_analysis`, `preprocessing`, `target_analyzer/quality`, `target_analyzer/reporting`, `target_analyzer/statistical`, `target_analyzer/suggested_pipeline`, `target_analyzer/suggestions`, `utils` |
 | `is_infinite()` | `_columns` | `_operations`, `data_analysis`, `preprocessing`, `target_analyzer/statistical`, `utils` |
 | `without_infinite()` | `_columns` | `data_analysis`, `target_analyzer/visualization` |
 | `holds_text()` | `_columns` | `preprocessing`, `transformers` |

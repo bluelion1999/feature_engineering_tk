@@ -55,7 +55,7 @@ Create it with `TargetAnalyzer(df, target_column, task='auto')`.
 - **`plot_feature_vs_target(features=None, max_features=6, figsize=(15, 10), show=True)`**: Create scatter plots of features vs target (regression only).
 - **`plot_residuals(predictions, figsize=(12, 5), show=True)`**: Plot residual analysis (regression only). Infinite values are left out, with a warning.
 - **`generate_full_report(check_assumptions=True, report_effect_sizes=True, correct_multiple_tests=True, alpha=0.05)`**: Generate complete analysis report with all metrics in structured format.
-- **`export_report(filepath, format='html', **report_kwargs)`**: Export comprehensive analysis report to file.
+- **`export_report(filepath, format='html', plots=True, **report_kwargs)`**: Export comprehensive analysis report to file.
 - **`suggest_feature_engineering(grouped=False)`**: Analyze features and generate intelligent feature engineering suggestions.
 - **`suggest_pipeline(check=False, folds=5)`**: Turn the suggestions into a FeaturePipeline that you can edit and fit.
 - **`recommend_models(detailed=False)`**: Recommend ML algorithms based on data characteristics and task type.

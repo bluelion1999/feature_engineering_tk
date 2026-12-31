@@ -115,3 +115,5 @@ classifier.export_report('analysis.html', format='html')
 classifier.export_report('analysis.md', format='markdown')
 classifier.export_report('analysis.json', format='json')
 ```
+
+The HTML report is one file that you can send to others. It shows the target's distribution and plots of the features most related to it. For a much smaller file, pass `plots=False`.

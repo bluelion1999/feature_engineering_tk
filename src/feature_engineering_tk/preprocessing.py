@@ -115,16 +115,15 @@ def _convert(values: pd.Series, dtype: Any) -> pd.Series:
 def _placeholder_numbers(values: pd.Series) -> Dict[Any, int]:
     """Return numbers such as -999 that occur repeatedly and lie far outside the other values, with their counts."""
     values = to_dense(values)
-    counts = {}
-    for number in PLACEHOLDER_NUMBERS:
-        is_number = (values == number).fillna(False).astype(bool)
-        others = values[~is_number & ~values.isin(PLACEHOLDER_NUMBERS) & ~is_infinite(values)].dropna()
-        if is_number.sum() < MIN_PLACEHOLDER_COUNT or others.empty:
-            continue
-        low, high = float(others.min()), float(others.max())
-        if max(low - number, number - high) > high - low:
-            counts[number] = int(is_number.sum())
-    return counts
+    counts = {number: int((values == number).sum()) for number in PLACEHOLDER_NUMBERS}
+    counts = {number: count for number, count in counts.items() if count >= MIN_PLACEHOLDER_COUNT}
+    if not counts:
+        return {}
+    others = values[~values.isin(PLACEHOLDER_NUMBERS) & ~is_infinite(values)].dropna()
+    if others.empty:
+        return {}
+    low, high = float(others.min()), float(others.max())
+    return {number: count for number, count in counts.items() if max(low - number, number - high) > high - low}
 
 
 def _are_numbers(text: pd.Series) -> bool:
@@ -1189,12 +1188,14 @@ class DataPreprocessor(FeatureEngineeringBase):
         for col in get_string_columns(self.df):
             text = pd.Series([value for value in self.df[col].dropna().astype(object) if isinstance(value, str)],
                              dtype=object)
-            is_placeholder = text.str.strip().str.lower().isin(PLACEHOLDER_TEXT)
-            if is_placeholder.any():
-                validation['placeholder_values'][col] = text[is_placeholder].value_counts().to_dict()
-            if len(text) == self.df[col].notna().sum() and _are_numbers(text[~is_placeholder]):
+            counts = text.value_counts().to_dict()
+            placeholders = {value: count for value, count in counts.items() if value.strip().lower() in PLACEHOLDER_TEXT}
+            if placeholders:
+                validation['placeholder_values'][col] = placeholders
+            others = pd.Series([value for value in counts if value not in placeholders], dtype=object)
+            if len(text) == self.df[col].notna().sum() and _are_numbers(others):
                 validation['numbers_as_text'].append(col)
-            similar = _similar_categories(text[~is_placeholder])
+            similar = _similar_categories(others)
             if similar:
                 validation['similar_categories'][col] = similar
         for key, issue in [('placeholder_values', "have values that may be placeholders for missing ones"),

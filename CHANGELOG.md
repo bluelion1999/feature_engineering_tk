@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-31
+
 ### Added
 
 - **`select` step** in `FeaturePipeline`: keeps the most useful columns by importance, correlation or variance. It chooses in training, so cross-validation stays honest.

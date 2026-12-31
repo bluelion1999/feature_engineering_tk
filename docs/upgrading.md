@@ -4,6 +4,12 @@
 
 | If you... | Then... |
 |---|---|
+| Use Python 3.8 (3.2.1 and earlier) | Upgrade Python to 3.9 or later. On 3.8, pip keeps installing 3.2.1 |
+| Have a DataFrame with repeated column names (3.2.1 and earlier) | Rename them, because every class now raises `ValidationError` |
+| Scale, bin, take the logarithm or root of, or fill columns with infinite values (3.2.1 and earlier) | Replace or limit those values first, because it now raises `InfiniteValuesError` |
+| Scale or transform columns without any values (3.2.1 and earlier) | Leave them out, because it now raises `ValidationError` |
+| Saved a `FeaturePipeline` (3.2.1 and earlier) | Fit and save it again |
+| Use attributes of a pipeline's `fitted_steps_` (3.2.1 and earlier) | Read `describe()`, or the attributes in the [API reference](api.md), such as `limits_` |
 | Fit a model directly on `select_features_auto()` output | Encode the categorical columns first, or pass `include_categorical=False` |
 | Have more than 20 integer class labels | Pass `task='classification'` to `TargetAnalyzer` |
 | Check `test_type` for exact names | Also handle `"Welch's ANOVA"` |

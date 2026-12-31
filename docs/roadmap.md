@@ -2,16 +2,15 @@
 
 The aim: the safe route from exploring a DataFrame to features for a model. Analysis suggests steps, the steps are leak-safe, and the statistics are checked by simulation.
 
-This is what is planned after 3.2, in order. Plans can change, and nothing here has a date. What has shipped is in the [changelog](../CHANGELOG.md).
+This is what is planned after 3.3, in order. Plans can change, and nothing here has a date. What has shipped is in the [changelog](../CHANGELOG.md).
 
 | Version | Theme | Breaks existing code |
 |---|---|---|
-| [3.3](#33-complete-the-pipeline) | One foundation, and everything in one pipeline | No |
 | [3.4](#34-trustworthy-comparisons) | Trust results on new data and between groups | No |
 | [3.5](#35-from-analysis-to-features) | Turn analysis into features | No, but it warns about 4.0 |
 | [4.0](#40-cleaner-defaults) | Fix defaults that surprise people | Yes |
 
-Each version has a **core**, which must be finished before it ships, and **extras**, which move to the next version if they aren't ready. Size compares the work: S is one method or option, M touches several parts, and L is a new area. Bug fixes don't wait: they go into patch releases such as 3.2.2.
+Each version has a **core**, which must be finished before it ships, and **extras**, which move to the next version if they aren't ready. Size compares the work: S is one method or option, M touches several parts, and L is a new area. Bug fixes don't wait: they go into patch releases such as 3.3.1.
 
 The structural changes and their reasons are in the [architecture design](superpowers/specs/2026-12-31-architecture-direction-design.md).
 
@@ -23,18 +22,9 @@ Measured with `python -m benchmarks.roadmap_evidence`, on made-up data where the
 
 | Problem | Result | Planned |
 |---|---|---|
-| 1,000 one-hot columns for 20,000 rows | 160 MB, where 20 MB is enough | Compact columns, 3.3 |
 | Forest importance | Ranks noise above a real yes/no feature in 20 of 20 runs. Permutation importance does in 2 | Permutation importance, 3.4 |
 | Target encoding with several rows per customer | 100% accuracy in training, 50% for new customers | Groups, 3.4 |
 | Significance in 500,000 rows | A shift of 0.01 standard deviations has p = 0.00000003 | Effect sizes for changes, 3.4 |
-
-## 3.3: complete the pipeline
-
-`FeaturePipeline` is the only safe way to treat new data like the training data. This release lets all work after the split happen inside it.
-
-Everything planned is built and in the [changelog](../CHANGELOG.md): column selection and text cleaning in the pipeline, your own steps, filling by group, turning exploration into a pipeline, `describe()` and more. The release itself is next.
-
-The tutorial notebook goes from raw data to a model using only a pipeline after the split, and a test shows that cross-validation with `select` finds nothing in pure noise.
 
 ## 3.4: trustworthy comparisons
 
